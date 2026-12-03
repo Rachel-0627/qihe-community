@@ -320,7 +320,7 @@ export default function EventDetailPage() {
           <span className="border border-border px-2 py-0.5 font-mono-label text-[10px] uppercase tracking-wider text-muted-foreground">{theme}</span>
         </div>
         <h1 className="mt-3 font-display text-3xl font-medium leading-tight tracking-tight text-foreground text-balance md:text-4xl">{title}</h1>
-        <p className="mt-4 text-base leading-relaxed text-muted-foreground text-pretty">{summary}</p>
+        <p className="mt-4 whitespace-pre-line text-base leading-relaxed text-muted-foreground text-pretty">{summary}</p>
         <div className="mt-6 flex items-center justify-between border-y border-border py-4">
           <div className="flex items-center gap-4">
             <button type="button" onClick={() => handleInteraction('like')} className={`flex items-center gap-1.5 font-mono-label text-xs transition-colors ${liked ? 'text-accent' : 'text-muted-foreground hover:text-foreground'}`}>
@@ -507,3 +507,4 @@ function RegistrationFieldInput({
     </div>
   );
 }
+

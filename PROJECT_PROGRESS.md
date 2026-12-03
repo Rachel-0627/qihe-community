@@ -119,3 +119,10 @@
 - 验证：新增 EventCard 回归测试，1 个文件、1 项通过；TypeScript 检查、EventCard Biome lint、生产构建和 `git diff --check` 通过。构建保留既有 Tailwind 类名歧义、GSAP 动态导入及大包体积提示。
 - 未操作 Supabase；本轮按用户要求提交到 GitHub `main`，未部署。工作区已有的成员连接相关改动保留，未纳入本轮提交。
 
+## 2026-12-03 活动详情摘要保留换行
+
+- 活动摘要仍由后台按纯文本保存；详情页为摘要增加 `whitespace-pre-line`，浏览器会显示文本中原有的换行与段落分隔。
+- 新增活动详情页回归测试，确认摘要中的换行字符保留且展示样式启用。测试在修复前因缺少换行样式失败，修复后通过。
+- 验证：回归测试 1 项、TypeScript 检查、EventDetailPage Biome lint、生产构建和 `git diff --check` 通过；构建仍有既有 Tailwind 类名歧义、GSAP 动态导入和大包体积提示。
+- 未读取或操作 Supabase；本轮未手动操作部署。推送 GitHub `main` 可能触发仓库自动部署，线上完成状态未核验。
+
