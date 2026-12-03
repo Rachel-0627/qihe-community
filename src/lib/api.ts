@@ -773,8 +773,18 @@ export async function saveProject(
   if (typeof stamped.content_en === 'string') stamped.content_en = stampChapters(stamped.content_en);
   const payload = ensureViewCeiling(await stripUnsupportedFields(stamped));
   if (payload.id && options.idempotentCreate) {
-    const { error } = await supabase.from('projects').upsert(payload);
-    if (error) throw error;
+    // An UPSERT reads every EXCLUDED column, including protected project content.
+    // Admins may write that content but cannot SELECT it directly; use INSERT and
+    // recognize a retry by checking only the public id column.
+    const { error } = await supabase.from('projects').insert(payload);
+    if (error) {
+      if (error.code === '23505') {
+        const { data, error: lookupError } = await supabase.from('projects')
+          .select('id').eq('id', payload.id).maybeSingle();
+        if (!lookupError && data) return;
+      }
+      throw error;
+    }
   } else if (payload.id) {
     const { error } = await supabase.from('projects').update(payload).eq('id', payload.id);
     if (error) throw error;
