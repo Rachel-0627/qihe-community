@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useI18n } from '@/contexts/I18nContext';
 import { useAuth } from '@/contexts/AuthContext';
-import { fetchEvents, saveEvent, deleteEvent, fetchEventFilterOptions, isShowOnHomeReady, getEventRegistrationExport } from '@/lib/api';
+import { fetchEvents, saveEvent, deleteEvent, fetchEventFilterOptions, isShowOnHomeReady, isBaseRegisteredReady, isEventRegistrationFieldsReady, getEventRegistrationExport } from '@/lib/api';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -12,12 +12,15 @@ import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from '@/components/ui/alert-dialog';
-import { Pencil, Trash2, Plus, Download, Users } from 'lucide-react';
+import { Pencil, Trash2, Plus, Download, Users, ArrowUp, ArrowDown, RefreshCw } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import NumberField from '@/components/admin/NumberField';
 import FileUploadField from '@/components/common/FileUploadField';
 import { totalCount } from '@/lib/utils';
-import type { EventItem, EventFilterOption, EventRegistrationExportRow } from '@/types/types';
+import { getEventRegistrationCount } from '@/lib/eventRegistrationCount';
+// @ts-ignore
+import { supabase } from '@/db/supabase';
+import type { EventItem, EventFilterOption, EventRegistrationExportRow, EventRegistrationField, EventRegistrationFieldType } from '@/types/types';
 
 const emptyEvent = (city: string, theme: string): Partial<EventItem> => ({
   title: '', summary: '', cover_url: '', video_url: '',
@@ -27,7 +30,7 @@ const emptyEvent = (city: string, theme: string): Partial<EventItem> => ({
   event_end_date: new Date(Date.now() + 7 * 86400000 + 2 * 3600000).toISOString().slice(0, 16),
   capacity: 50, sort_order: 0, show_on_home: true,
   likes: 0, favorites: 0, views: 0,
-  base_likes: 0, base_favorites: 0, base_views: 0,
+  base_likes: 0, base_favorites: 0, base_views: 0, base_registered: 0, registration_fields: [],
 });
 
 export default function AdminEvents() {
@@ -41,6 +44,8 @@ export default function AdminEvents() {
   const [open, setOpen] = useState(false);
   // 数据库迁移未执行时，这个开关存不进去，置灰并说明原因，避免静默失效
   const [homeToggleReady, setHomeToggleReady] = useState(true);
+  const [baseRegisteredReady, setBaseRegisteredReady] = useState(false);
+  const [registrationFieldsReady, setRegistrationFieldsReady] = useState(false);
   const [filterOptions, setFilterOptions] = useState<EventFilterOption[]>([]);
   const [exportOpen, setExportOpen] = useState(false);
   const [exportRows, setExportRows] = useState<EventRegistrationExportRow[]>([]);
@@ -54,6 +59,14 @@ export default function AdminEvents() {
 
   useEffect(() => {
     isShowOnHomeReady().then(setHomeToggleReady).catch(() => setHomeToggleReady(false));
+  }, []);
+
+  useEffect(() => {
+    isBaseRegisteredReady().then(setBaseRegisteredReady).catch(() => setBaseRegisteredReady(false));
+  }, []);
+
+  useEffect(() => {
+    isEventRegistrationFieldsReady().then(setRegistrationFieldsReady).catch(() => setRegistrationFieldsReady(false));
   }, []);
 
   useEffect(() => {
@@ -84,9 +97,19 @@ export default function AdminEvents() {
       toast.error(t('结束时间要晚于开始时间', 'End time must be after the start time'));
       return;
     }
+    if (registrationFieldsReady && (editing.registration_fields ?? []).some((field) =>
+      !field.label.trim() || (['select', 'multiselect'].includes(field.type) && !(field.options ?? []).length)
+    )) {
+      toast.error(t('请补全报名问题标题，并为选项题添加选项', 'Add a label and options to each custom question'));
+      return;
+    }
     const toInt = (n: unknown) => Math.max(0, Math.floor(Number(n) || 0));
+    const { base_registered: baseRegisteredValue, registration_fields: registrationFields, ...eventFields } = editing;
+    delete eventFields.registered;
     const payload = {
-      ...editing,
+      ...eventFields,
+      ...(baseRegisteredReady ? { base_registered: toInt(baseRegisteredValue) } : {}),
+      ...(registrationFieldsReady ? { registration_fields: registrationFields ?? [] } : {}),
       event_date: editing.event_date ? new Date(editing.event_date).toISOString() : new Date().toISOString(),
       event_end_date: new Date(editing.event_end_date).toISOString(),
       base_likes: toInt(editing.base_likes),
@@ -109,7 +132,32 @@ export default function AdminEvents() {
       }
       fetchEvents().then(setItems);
     } catch { toast.error(t('保存失败', 'Save failed')); }
-  }, [editing, t]);
+  }, [editing, baseRegisteredReady, registrationFieldsReady, t]);
+
+  const updateRegistrationField = (id: string, patch: Partial<EventRegistrationField>) => {
+    setEditing((current) => current ? {
+      ...current,
+      registration_fields: (current.registration_fields ?? []).map((field) => field.id === id ? { ...field, ...patch } : field),
+    } : current);
+  };
+
+  const moveRegistrationField = (index: number, direction: -1 | 1) => {
+    setEditing((current) => {
+      if (!current) return current;
+      const fields = [...(current.registration_fields ?? [])];
+      const nextIndex = index + direction;
+      if (nextIndex < 0 || nextIndex >= fields.length) return current;
+      [fields[index], fields[nextIndex]] = [fields[nextIndex], fields[index]];
+      return { ...current, registration_fields: fields };
+    });
+  };
+
+  const addRegistrationField = () => setEditing((current) => current ? {
+    ...current,
+    registration_fields: [...(current.registration_fields ?? []), {
+      id: crypto.randomUUID(), label: '', type: 'text', required: false, options: [],
+    }],
+  } : current);
 
   const handleDelete = async (id: string) => {
     try { await deleteEvent(id); toast.success(t('已删除', 'Deleted')); setItems((p) => p.filter((x) => x.id !== id)); }
@@ -131,14 +179,37 @@ export default function AdminEvents() {
     }
   };
 
+  const exportEventId = exportEvent?.id;
+  useEffect(() => {
+    if (!exportOpen || !exportEventId) return;
+    const refreshRows = () => {
+      getEventRegistrationExport(exportEventId).then(setExportRows).catch(() => {});
+    };
+    const channel = supabase
+      .channel(`event-registrations-${exportEventId}`)
+      .on('postgres_changes', {
+        event: '*',
+        schema: 'public',
+        table: 'event_registrations',
+        filter: `event_id=eq.${exportEventId}`,
+      }, refreshRows)
+      .subscribe();
+    const fallbackTimer = window.setInterval(refreshRows, 15000);
+    return () => {
+      window.clearInterval(fallbackTimer);
+      void supabase.removeChannel(channel);
+    };
+  }, [exportOpen, exportEventId]);
+
   const downloadExcel = useCallback(() => {
     if (!exportEvent) return;
-    const headers = [t('姓名', 'Name'), t('电话', 'Phone'), t('微信', 'WeChat'), t('备注', 'Note'), t('报名时间', 'Registered At')];
+    const headers = [t('姓名', 'Name'), t('手机号', 'Phone'), t('微信号', 'WeChat ID'), t('备注', 'Note'), t('自定义问题答案', 'Custom answers'), t('报名时间', 'Registered At')];
     const rows = exportRows.map((r) => [
       r.name,
       r.phone,
       r.wechat,
       r.note.replace(/\n/g, ' '),
+      (r.registration_answers ?? []).map((answer) => `${answer.label}: ${Array.isArray(answer.value) ? answer.value.join('、') : answer.value}`).join('；'),
       new Date(r.created_at).toLocaleString(),
     ]);
     const worksheet = XLSX.utils.aoa_to_sheet([headers, ...rows]);
@@ -198,9 +269,71 @@ export default function AdminEvents() {
                     </Select>
                   </Field>
                   <Field label={t('地点', 'Location')}><Input value={editing.location || ''} onChange={(e) => setEditing({ ...editing, location: e.target.value })} className="px-3" /></Field>
-                  <Field label={t('名额', 'Capacity')}><Input type="number" value={editing.capacity || 0} onChange={(e) => setEditing({ ...editing, capacity: Number(e.target.value) })} className="px-3" /></Field>
+                  <Field label={t('目标人数（仅进度参考）', 'Registration target (progress only)')}>
+                    <Input type="number" value={editing.capacity || 0} onChange={(e) => setEditing({ ...editing, capacity: Number(e.target.value) })} className="px-3" />
+                    <p className="mt-1 text-xs text-muted-foreground">{t('达到目标后仍可继续报名。', 'Registration stays open after reaching the target.')}</p>
+                  </Field>
                 </div>
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                <div className="space-y-3 border-t border-border pt-4">
+                  <div className="flex items-center justify-between gap-3">
+                    <div>
+                      <p className="font-mono-label text-xs uppercase tracking-wider text-muted-foreground">{t('报名自定义问题', 'Registration questions')}</p>
+                      <p className="mt-1 text-xs text-muted-foreground">{t('姓名和微信号必填，手机号选填。修改问题只影响新报名，历史答案会保留。', 'Name and WeChat ID are required; phone is optional. Changes apply to new registrations only.')}</p>
+                    </div>
+                    <Button type="button" variant="outline" size="sm" onClick={addRegistrationField} disabled={!registrationFieldsReady} className="shrink-0 gap-1.5">
+                      <Plus className="h-3.5 w-3.5" />{t('添加问题', 'Add question')}
+                    </Button>
+                  </div>
+                  {!registrationFieldsReady && (
+                    <p className="text-xs text-destructive">{t('自定义报名问题需要先在 Supabase 应用 00054 迁移。', 'Apply Supabase migration 00054 to configure registration questions.')}</p>
+                  )}
+                  {(editing.registration_fields ?? []).map((field, index) => (
+                    <div key={field.id} className="space-y-3 border border-border bg-muted/20 p-3">
+                      <div className="flex items-center justify-between">
+                        <span className="font-mono-label text-xs text-muted-foreground">{t('问题', 'Question')} {index + 1}</span>
+                        <div className="flex items-center gap-1">
+                          <Button type="button" variant="ghost" size="icon" className="h-7 w-7" disabled={index === 0} onClick={() => moveRegistrationField(index, -1)} title={t('上移', 'Move up')}><ArrowUp className="h-3.5 w-3.5" /></Button>
+                          <Button type="button" variant="ghost" size="icon" className="h-7 w-7" disabled={index === (editing.registration_fields?.length ?? 0) - 1} onClick={() => moveRegistrationField(index, 1)} title={t('下移', 'Move down')}><ArrowDown className="h-3.5 w-3.5" /></Button>
+                          <Button type="button" variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => setEditing({ ...editing, registration_fields: (editing.registration_fields ?? []).filter((entry) => entry.id !== field.id) })} title={t('删除问题', 'Remove question')}><Trash2 className="h-3.5 w-3.5" /></Button>
+                        </div>
+                      </div>
+                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                        <Field label={t('问题标题', 'Question label')}><Input value={field.label} onChange={(e) => updateRegistrationField(field.id, { label: e.target.value })} className="px-3" /></Field>
+                        <Field label={t('题型', 'Question type')}>
+                          <Select value={field.type} onValueChange={(value) => updateRegistrationField(field.id, { type: value as EventRegistrationFieldType })}>
+                            <SelectTrigger><SelectValue /></SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="text">{t('单行文本', 'Short text')}</SelectItem>
+                              <SelectItem value="textarea">{t('多行文本', 'Long text')}</SelectItem>
+                              <SelectItem value="phone">{t('手机号', 'Phone')}</SelectItem>
+                              <SelectItem value="email">{t('邮箱', 'Email')}</SelectItem>
+                              <SelectItem value="select">{t('单选', 'Single choice')}</SelectItem>
+                              <SelectItem value="multiselect">{t('多选', 'Multiple choice')}</SelectItem>
+                            </SelectContent>
+                          </Select>
+                        </Field>
+                      </div>
+                      <Field label={t('输入提示', 'Placeholder')}><Input value={field.placeholder ?? ''} onChange={(e) => updateRegistrationField(field.id, { placeholder: e.target.value })} className="px-3" /></Field>
+                      {['select', 'multiselect'].includes(field.type) && (
+                        <Field label={t('选项（每行一项）', 'Options (one per line)')}>
+                          <Textarea rows={3} value={(field.options ?? []).join('\n')} onChange={(e) => updateRegistrationField(field.id, { options: e.target.value.split('\n').map((option) => option.trim()).filter(Boolean) })} />
+                        </Field>
+                      )}
+                      <div className="flex items-center gap-2">
+                        <Switch id={`event-registration-required-${field.id}`} checked={field.required} onCheckedChange={(required) => updateRegistrationField(field.id, { required })} />
+                        <Label htmlFor={`event-registration-required-${field.id}`} className="text-xs text-muted-foreground">{t('必填', 'Required')}</Label>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-4">
+                  <NumberField
+                    label={t('基础报名人数', 'Base registrations')}
+                    value={editing.base_registered}
+                    onChange={(v) => setEditing({ ...editing, base_registered: v })}
+                    actual={editing.registered}
+                    disabled={!baseRegisteredReady}
+                  />
                   <NumberField
                     label={t('基础点赞', 'Base likes')}
                     value={editing.base_likes}
@@ -220,6 +353,11 @@ export default function AdminEvents() {
                     actual={editing.views}
                   />
                 </div>
+                {!baseRegisteredReady && (
+                  <p className="text-xs text-destructive">
+                    {t('基础报名人数需要先更新 Supabase 数据库后才能编辑。', 'Update the Supabase database before editing the base registration count.')}
+                  </p>
+                )}
                 <div className="flex items-center gap-3 border border-border bg-muted/30 px-4 py-3">
                   <Switch
                     id="event-on-home"
@@ -250,7 +388,7 @@ export default function AdminEvents() {
               <th className="whitespace-nowrap px-4 py-3 text-left font-mono-label text-xs uppercase tracking-wider text-muted-foreground">{t('标题', 'Title')}</th>
               <th className="whitespace-nowrap px-4 py-3 text-left font-mono-label text-xs uppercase tracking-wider text-muted-foreground">{t('城市', 'City')}</th>
               <th className="whitespace-nowrap px-4 py-3 text-left font-mono-label text-xs uppercase tracking-wider text-muted-foreground">{t('主题', 'Theme')}</th>
-              <th className="whitespace-nowrap px-4 py-3 text-right font-mono-label text-xs uppercase tracking-wider text-muted-foreground">{t('报名', 'Registered')}</th>
+              <th className="whitespace-nowrap px-4 py-3 text-right font-mono-label text-xs uppercase tracking-wider text-muted-foreground">{t('报名/目标', 'Registered/target')}</th>
               <th className="whitespace-nowrap px-4 py-3 text-right font-mono-label text-xs uppercase tracking-wider text-muted-foreground">{t('点赞', 'Likes')}</th>
               <th className="whitespace-nowrap px-4 py-3 text-right font-mono-label text-xs uppercase tracking-wider text-muted-foreground">{t('收藏', 'Saved')}</th>
               <th className="whitespace-nowrap px-4 py-3 text-right font-mono-label text-xs uppercase tracking-wider text-muted-foreground">{t('浏览', 'Views')}</th>
@@ -267,7 +405,7 @@ export default function AdminEvents() {
                 <td className="whitespace-nowrap px-4 py-3 text-sm text-foreground">{lang === 'en' && item.title_en ? item.title_en : item.title}</td>
                 <td className="whitespace-nowrap px-4 py-3 text-sm text-muted-foreground">{lang === 'en' ? item.city_en : item.city}</td>
                 <td className="whitespace-nowrap px-4 py-3 text-sm text-muted-foreground">{lang === 'en' ? item.theme_en : item.theme}</td>
-                <td className="whitespace-nowrap px-4 py-3 text-right font-mono-label text-xs text-muted-foreground">{item.registered}/{item.capacity}</td>
+                <td className="whitespace-nowrap px-4 py-3 text-right font-mono-label text-xs text-muted-foreground">{getEventRegistrationCount(item.registered, item.base_registered)}/{item.capacity}</td>
                 <td className="whitespace-nowrap px-4 py-3 text-right font-mono-label text-xs text-muted-foreground">{totalCount(item.likes, item.base_likes)}</td>
                 <td className="whitespace-nowrap px-4 py-3 text-right font-mono-label text-xs text-muted-foreground">{totalCount(item.favorites, item.base_favorites)}</td>
                 <td className="whitespace-nowrap px-4 py-3 text-right font-mono-label text-xs text-muted-foreground">{totalCount(item.views, item.base_views)}</td>
@@ -306,18 +444,22 @@ export default function AdminEvents() {
           ) : (
             <>
               <div className="flex justify-end">
+                <Button onClick={() => exportEvent && void openExport(exportEvent)} size="sm" variant="outline" className="mr-2 gap-1.5 font-mono-label text-xs">
+                  <RefreshCw className="h-3.5 w-3.5" />{t('刷新', 'Refresh')}
+                </Button>
                 <Button onClick={downloadExcel} size="sm" className="gap-1.5 font-mono-label text-xs">
                   <Download className="h-3.5 w-3.5" />{t('下载 Excel', 'Download Excel')}
                 </Button>
               </div>
               <div className="mt-2 w-full max-w-full overflow-x-auto border border-border bg-card">
-                <table className="w-full min-w-[640px] border-collapse">
+                <table className="w-full min-w-[850px] border-collapse">
                   <thead>
                     <tr className="border-b border-border bg-muted/40">
                       <th className="whitespace-nowrap px-4 py-3 text-left font-mono-label text-xs uppercase tracking-wider text-muted-foreground">{t('姓名', 'Name')}</th>
                       <th className="whitespace-nowrap px-4 py-3 text-left font-mono-label text-xs uppercase tracking-wider text-muted-foreground">{t('电话', 'Phone')}</th>
                       <th className="whitespace-nowrap px-4 py-3 text-left font-mono-label text-xs uppercase tracking-wider text-muted-foreground">{t('微信', 'WeChat')}</th>
                       <th className="whitespace-nowrap px-4 py-3 text-left font-mono-label text-xs uppercase tracking-wider text-muted-foreground">{t('备注', 'Note')}</th>
+                      <th className="whitespace-nowrap px-4 py-3 text-left font-mono-label text-xs uppercase tracking-wider text-muted-foreground">{t('自定义问题答案', 'Custom answers')}</th>
                       <th className="whitespace-nowrap px-4 py-3 text-left font-mono-label text-xs uppercase tracking-wider text-muted-foreground">{t('报名时间', 'Registered At')}</th>
                     </tr>
                   </thead>
@@ -328,6 +470,11 @@ export default function AdminEvents() {
                         <td className="whitespace-nowrap px-4 py-3 text-sm text-muted-foreground">{row.phone || '-'}</td>
                         <td className="whitespace-nowrap px-4 py-3 text-sm text-muted-foreground">{row.wechat || '-'}</td>
                         <td className="max-w-xs whitespace-normal px-4 py-3 text-sm text-muted-foreground">{row.note || '-'}</td>
+                        <td className="max-w-sm whitespace-normal px-4 py-3 text-sm text-muted-foreground">
+                          {row.registration_answers?.length
+                            ? row.registration_answers.map((answer) => `${answer.label}: ${Array.isArray(answer.value) ? answer.value.join('、') : answer.value}`).join('；')
+                            : '-'}
+                        </td>
                         <td className="whitespace-nowrap px-4 py-3 text-sm text-muted-foreground">{new Date(row.created_at).toLocaleString()}</td>
                       </tr>
                     ))}

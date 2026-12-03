@@ -123,6 +123,10 @@ export interface EventItem {
   capacity: number;
   /** 是否在首页对应板块展示 */
   show_on_home: boolean;
+  /** 管理员录入的历史/线下报名数；online registrations remain in registered */
+  base_registered?: number;
+  /** 每场活动自定义的报名问题 */
+  registration_fields?: EventRegistrationField[];
   registered: number;
   likes: number;
   favorites: number;
@@ -134,16 +138,35 @@ export interface EventItem {
   created_at: string;
 }
 
+export type EventRegistrationFieldType = 'text' | 'textarea' | 'email' | 'phone' | 'select' | 'multiselect';
+
+export interface EventRegistrationField {
+  id: string;
+  label: string;
+  placeholder?: string;
+  type: EventRegistrationFieldType;
+  required: boolean;
+  options?: string[];
+}
+
+export interface EventRegistrationAnswer {
+  id: string;
+  label: string;
+  value: string | string[];
+}
+
 export interface EventRegistration {
   id: string;
   event_id: string;
-  user_id: string;
+  user_id: string | null;
   name: string;
   phone: string;
   wechat: string;
   note: string;
   created_at: string;
   updated_at: string;
+  registration_answers?: EventRegistrationAnswer[];
+  registration_consent_at?: string | null;
 }
 
 export interface EventRegistrationExportRow extends EventRegistration {

@@ -1,5 +1,23 @@
 # 启禾社区 · 项目进度
 
+## 2026-12-03 城市组局报名表
+
+- 按用户确认的 A 方案，报名可游客直填，也可通过微信 OAuth 登录后报名；姓名和微信号必填，手机号选填。额外问题按活动配置，支持文本、长文本、邮箱、手机号、单选和多选，并可设置必填、提示、选项与顺序。
+- 报名答案随提交时的问题标题保存，之后编辑活动问题不会改变历史报名答案。提交时记录信息用途同意时间；微信号由数据库强制必填并按活动去重。
+- 后台活动编辑器可管理自定义问题；报名名单新增自定义答案列、Excel 导出字段，并在名单打开期间监听实时变更，每 15 秒自动刷新作为备用。
+- 新迁移 `00054_event_registration_forms_and_guest_signup.sql` 增加问题配置与答案列、游客报名 RPC、仅本人或管理员可见的报名导出视图、Realtime 发布设置，以及无邮箱 OAuth 用户的用户名回退。真实微信授权需 Supabase 配置 `custom:wechat` 自定义 OAuth2 提供商和微信开放平台回调信息；客户端不含密钥。
+- 本轮没有操作 Supabase。朋友需确认 `00053` 已应用（未应用则先执行），再执行 `00054`；配置微信自定义 OAuth2 提供商和 Auth 回跳地址，并确认 `event_registrations` 已加入 `supabase_realtime` 发布。配置完成前，游客报名和微信登录无法连通数据库/授权服务。
+- 验证：`pnpm exec tsgo -p tsconfig.check.json` 通过；`pnpm exec biome lint .` 通过（有 `recommended` 配置弃用提示）；报名人数相关测试 2 个文件、5 项通过；`npm run build` 通过（保留 Tailwind 类名歧义、GSAP 动态导入及 chunk 大小提示）；`git diff --check` 通过。
+
+## 2026-11-18 个人资料与活动报名人数（本地未提交）
+
+- 延续上一轮本地实现：个人资料的空白栏位显示示例提示，并修复标点输入问题；活动报名人数拆分为线上报名 `registered` 与管理员维护的基础报名 `base_registered`，列表、卡片、详情和容量判断按两者合计显示/校验。
+- 迁移 `00053_add_event_base_registered.sql` 为活动增加 `base_registered`，并更新 `register_event`，使容量判断和线上报名计数保留事务内处理。
+- 本轮修复后台编辑活动的旧值覆盖问题：编辑表单保留 `registered` 用于展示，但保存载荷剔除该字段，避免编辑打开后发生的新报名被旧计数覆盖；新增回归用例检查保存请求不携带 `registered`。
+- 验证：活动管理与报名人数工具测试 2 个文件、5 项通过；`pnpm exec tsgo -p tsconfig.check.json`、`pnpm exec biome lint .`、`npm run build` 和 `git diff --check` 均通过。Biome 提示配置中的 `recommended` 字段已弃用；构建仍提示 Tailwind 类名歧义、GSAP 动态导入无效及 chunk 偏大。
+- 数据库边界：本轮没有连接或操作 Supabase。活动基础报名功能上线前，需由项目持有人在目标 Supabase 项目应用迁移 `00053_add_event_base_registered.sql`；迁移会新增活动列并替换 `register_event` 函数以纳入基础人数容量判断，不会改写现有线上报名记录。未应用时基础人数编辑不可用，线上容量判断仍是旧逻辑。
+- 本轮未提交、推送或部署。工作区还包含上一轮本地改动。
+
 ## 2026-11-16 个人 Supabase 开发环境
 
 - 新建项目 `qihe-ai-dev`，项目 ID `kutptolrwhsnrleekjpb`，Supabase 自动选择悉尼区域。新库已通过 Session Pooler 完成迁移；项目数据库密码以 Windows DPAPI 加密保存在用户本机 AppData，密钥没有写入项目文档或 Git。
@@ -86,3 +104,10 @@
 - media 公开对象路由对一个不存在的测试路径返回 “Object not found”，说明请求到达对象读取路由；该结果不能证明登录用户的上传写入策略已生效。没有上传测试文件、发布帖子或写入数据库。
 - 本地 Vite 预览根页面返回 HTTP 200；/discuss 页面可打开。讨论视频的真实上传权限仍需通过用户在本地选择一个视频完成端到端验证；若遇到 Storage 权限错误，再请朋友核对 00046_allow_user_media_upload.sql。
 - 功能代码 8a918d1 保持在 GitHub 的 feature/community-connections 分支；本轮仅补充文档，没有合并主分支或部署线上。
+
+## 2026-12-03 活动报名目标人数不设硬上限
+
+- 后台继续设置基础报名人数，展示总数为基础人数加实际报名人数；活动目标人数仅作为进度参考。活动页与后台列表可显示超过目标的结果，例如 `11/10`、`110%`，进度条封顶显示。
+- 移除活动页达到目标后的报名按钮拦截；新增 `00055_event_registration_target_is_not_a_limit.sql` 更新登录用户和访客共用的 `register_event` RPC，保留报名字段校验、微信号去重和报名计数，仅取消目标人数硬限制。上线前确认 `00053`、`00054` 已应用，再应用 `00055`。
+- 验证：目标人数进度测试及后台活动测试共 2 个文件、7 项通过；TypeScript 检查、Biome lint、生产构建和 `git diff --check` 通过。Biome 提示的配置弃用信息，以及构建中的 Tailwind 类名歧义、GSAP 动态导入和大包体积提示仍存在。迁移函数与 `00054` 对照，确认只有容量拒绝逻辑被移除；未连接或操作 Supabase。
+- 本轮未操作 Supabase、未合并 `main`、未部署。工作区已有的成员连接相关改动保留，未纳入本轮修改。

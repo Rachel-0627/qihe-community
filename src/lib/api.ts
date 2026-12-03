@@ -19,6 +19,7 @@ import type {
   EventFilterOption,
   SiteSetting,
   EventRegistrationExportRow,
+  EventRegistrationAnswer,
   UnlockCountResult,
   UnlockProjectResult,
   PromptCase,
@@ -578,6 +579,8 @@ const PROJECT_PUBLIC_COLUMNS =
  */
 let showOnHomeSupported: boolean | null = null;
 let projectGallerySupported: boolean | null = null;
+let eventBaseRegisteredSupported: boolean | null = null;
+let eventRegistrationFieldsSupported: boolean | null = null;
 
 async function supportsShowOnHome(): Promise<boolean> {
   if (showOnHomeSupported === null) {
@@ -594,6 +597,22 @@ async function supportsProjectGallery(): Promise<boolean> {
   const { error } = await supabase.from('projects').select('gallery_urls').limit(1);
   if (!error) projectGallerySupported = true;
   return projectGallerySupported === true;
+}
+
+async function supportsEventBaseRegistered(): Promise<boolean> {
+  if (eventBaseRegisteredSupported === null) {
+    const { error } = await supabase.from('events').select('base_registered').limit(1);
+    eventBaseRegisteredSupported = !error;
+  }
+  return eventBaseRegisteredSupported;
+}
+
+async function supportsEventRegistrationFields(): Promise<boolean> {
+  if (eventRegistrationFieldsSupported === null) {
+    const { error } = await supabase.from('events').select('registration_fields').limit(1);
+    eventRegistrationFieldsSupported = !error;
+  }
+  return eventRegistrationFieldsSupported;
 }
 
 /**
@@ -613,12 +632,28 @@ async function stripUnsupportedFields<T extends Record<string, unknown>>(payload
     const { gallery_urls: _omit, ...rest } = compatible as T & { gallery_urls?: unknown };
     compatible = rest as unknown as T;
   }
+  if ('base_registered' in compatible && !(await supportsEventBaseRegistered())) {
+    const { base_registered: _omit, ...rest } = compatible as T & { base_registered?: unknown };
+    compatible = rest as unknown as T;
+  }
+  if ('registration_fields' in compatible && !(await supportsEventRegistrationFields())) {
+    const { registration_fields: _omit, ...rest } = compatible as T & { registration_fields?: unknown };
+    compatible = rest as unknown as T;
+  }
   return compatible;
 }
 
 /** 给后台用：首页展示开关是否已可用（数据库迁移是否执行过） */
 export async function isShowOnHomeReady(): Promise<boolean> {
   return supportsShowOnHome();
+}
+
+export async function isBaseRegisteredReady(): Promise<boolean> {
+  return supportsEventBaseRegistered();
+}
+
+export async function isEventRegistrationFieldsReady(): Promise<boolean> {
+  return supportsEventRegistrationFields();
 }
 
 /** 项目查询用的列清单：字段可用时才带上 show_on_home */
@@ -660,6 +695,8 @@ export interface EventRegistrationInput {
   phone: string;
   wechat: string;
   note: string;
+  registration_answers: EventRegistrationAnswer[];
+  privacy_consent: boolean;
 }
 
 /**
@@ -798,7 +835,8 @@ export async function incrementContentView(targetType: 'case' | 'project' | 'eve
 
 export interface EventRegistrationResult {
   success: boolean;
-  reason?: 'not_found' | 'already_registered' | 'full' | 'not_registered';
+  reason?: 'not_found' | 'already_registered' | 'full' | 'not_registered' | 'invalid_name' | 'wechat_required' | 'consent_required' | 'invalid_input' | 'invalid_fields' | 'required_field';
+  field_id?: string;
   /** 服务端返回的权威人数，前端直接用它，不要自己 +1/-1 */
   registered?: number;
   capacity?: number;
@@ -808,7 +846,7 @@ export interface EventRegistrationResult {
  * 报名活动。
  * 鉴权、查重、容量校验、写入、计数全部在数据库函数里一次事务完成，
  * 不会出现「报名成功但人数没加」这类对不上账的情况。
- * 用户身份取自 JWT，前端无需（也无法）指定 userId。
+ * 登录用户身份取自 JWT，游客身份为空；前端不能指定 userId。
  */
 export async function registerEvent(
   eventId: string,
@@ -820,9 +858,18 @@ export async function registerEvent(
     p_phone: input?.phone ?? '',
     p_wechat: input?.wechat ?? '',
     p_note: input?.note ?? '',
+    p_registration_answers: input?.registration_answers ?? [],
+    p_privacy_consent: input?.privacy_consent ?? false,
   });
   if (error) throw error;
   return data as EventRegistrationResult;
+}
+
+/** 使用 Supabase 已配置的 WeChat OAuth2 自定义提供商发起真实授权跳转。 */
+export async function signInWithWechat(redirectTo: string): Promise<void> {
+  const provider = 'custom:wechat' as Parameters<typeof supabase.auth.signInWithOAuth>[0]['provider'];
+  const { error } = await supabase.auth.signInWithOAuth({ provider, options: { redirectTo, scopes: 'snsapi_login' } });
+  if (error) throw error;
 }
 
 /** 取消报名，同样一次事务完成 */

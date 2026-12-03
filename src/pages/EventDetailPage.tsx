@@ -1,9 +1,9 @@
 import { useState, useEffect, useCallback } from 'react';
-import { useParams, Link, useNavigate } from 'react-router-dom';
+import { useParams, Link, useNavigate, useLocation } from 'react-router-dom';
 import { ArrowLeft, Heart, Bookmark, Eye, Calendar, MapPin, Users } from 'lucide-react';
 import { useI18n } from '@/contexts/I18nContext';
 import { useAuth } from '@/contexts/AuthContext';
-import { fetchEventById, getUserInteractions, toggleInteractionV2, incrementContentView, registerEvent, cancelRegistration, getUserRegistrations } from '@/lib/api';
+import { fetchEventById, getUserInteractions, toggleInteractionV2, incrementContentView, registerEvent, cancelRegistration, getUserRegistrations, signInWithWechat } from '@/lib/api';
 import { toast } from 'sonner';
 import { notifyLoadFailed, notifyActionFailed, notifyNeedLogin } from '@/lib/feedback';
 import { Button } from '@/components/ui/button';
@@ -14,7 +14,8 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Progress } from '@/components/ui/progress';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { totalCount } from '@/lib/utils';
-import type { EventItem } from '@/types/types';
+import { getEventRegistrationCount, getEventRegistrationProgress } from '@/lib/eventRegistrationCount';
+import type { EventItem, EventRegistrationField } from '@/types/types';
 import ShareDialog, { ShareButton } from '@/components/common/ShareDialog';
 
 function hhmm(d: Date) {
@@ -48,17 +49,21 @@ function formatRange(start: string, end: string | null | undefined, lang: 'zh' |
 export default function EventDetailPage() {
   const { id } = useParams<{ id: string }>();
   const { t, lang } = useI18n();
-  const { user, refreshProfile } = useAuth();
+  const { user, profile, refreshProfile } = useAuth();
   const navigate = useNavigate();
+  const routeLocation = useLocation();
 
   const [item, setItem] = useState<EventItem | null>(null);
   const [loading, setLoading] = useState(true);
   const [liked, setLiked] = useState(false);
   const [favorited, setFavorited] = useState(false);
   const [registered, setRegistered] = useState(false);
+  const [guestRegistered, setGuestRegistered] = useState(false);
   const [busy, setBusy] = useState(false);
   const [registerDialogOpen, setRegisterDialogOpen] = useState(false);
   const [form, setForm] = useState({ name: '', phone: '', wechat: '', note: '' });
+  const [registrationAnswers, setRegistrationAnswers] = useState<Record<string, string | string[]>>({});
+  const [privacyConsent, setPrivacyConsent] = useState(false);
   const [formError, setFormError] = useState('');
   const [posterOpen, setPosterOpen] = useState(false);
 
@@ -70,6 +75,15 @@ export default function EventDetailPage() {
       .catch(() => notifyLoadFailed(t, { zh: '这个活动', en: 'this event' }, () => window.location.reload()))
       .finally(() => setLoading(false));
   }, [id, t]);
+
+  useEffect(() => {
+    const params = new URLSearchParams(routeLocation.search);
+    if (params.get('registration') !== '1') return;
+    setRegisterDialogOpen(true);
+    params.delete('registration');
+    const remainingQuery = params.toString();
+    navigate(`${routeLocation.pathname}${remainingQuery ? `?${remainingQuery}` : ''}`, { replace: true });
+  }, [routeLocation.pathname, routeLocation.search, navigate]);
 
   useEffect(() => {
     if (!id) return;
@@ -90,8 +104,21 @@ export default function EventDetailPage() {
       setLiked(false);
       setFavorited(false);
       setRegistered(false);
+      setGuestRegistered(false);
     }
   }, [user, id]);
+
+  useEffect(() => {
+    if (!registerDialogOpen || !user || form.name.trim()) return;
+    const metadata = user.user_metadata ?? {};
+    const name = profile?.nickname || metadata.nickname || metadata.name || '';
+    const phone = profile?.phone || user.phone || '';
+    if (name || phone) setForm((current) => ({
+      ...current,
+      name: current.name || name,
+      phone: current.phone || phone,
+    }));
+  }, [registerDialogOpen, user, profile, form.name]);
 
   const handleInteraction = useCallback(async (type: 'like' | 'favorite') => {
     if (!user || !item) { notifyNeedLogin(t); return; }
@@ -112,18 +139,38 @@ export default function EventDetailPage() {
 
   const resetForm = useCallback(() => {
     setForm({ name: '', phone: '', wechat: '', note: '' });
+    setRegistrationAnswers({});
+    setPrivacyConsent(false);
     setFormError('');
   }, []);
 
   const openRegisterDialog = useCallback(() => {
-    if (!user || !item) { notifyNeedLogin(t); return; }
+    if (!item) return;
     resetForm();
+    if (user) {
+      const metadata = user.user_metadata ?? {};
+      setForm((current) => ({
+        ...current,
+        name: profile?.nickname || metadata.nickname || metadata.name || '',
+        phone: profile?.phone || user.phone || '',
+      }));
+    }
     setRegisterDialogOpen(true);
-  }, [user, item, resetForm, t]);
+  }, [user, profile, item, resetForm]);
+
+  const handleWechatLogin = useCallback(async () => {
+    const redirect = new URL(window.location.href);
+    redirect.searchParams.set('registration', '1');
+    try {
+      await signInWithWechat(redirect.toString());
+    } catch {
+      toast.error(t('微信授权暂不可用，请稍后再试', 'WeChat authorization is unavailable. Please try again later.'));
+    }
+  }, [t]);
 
   const handleRegister = useCallback(async () => {
-    if (!user || !item) { notifyNeedLogin(t); return; }
-    if (registered) {
+    if (!item) return;
+    if (registered && user) {
       // 取消报名
       setBusy(true);
       try {
@@ -150,6 +197,7 @@ export default function EventDetailPage() {
       }
       return;
     }
+    if (guestRegistered) return;
 
     // 提交报名表单
     const trimmedName = form.name.trim();
@@ -159,35 +207,68 @@ export default function EventDetailPage() {
       setFormError(t('请填写姓名', 'Please enter your name'));
       return;
     }
-    if (!trimmedPhone && !trimmedWechat) {
-      setFormError(t('请至少填写电话或微信，方便活动方联系', 'Please enter phone or WeChat'));
+    if (!trimmedWechat) {
+      setFormError(t('请填写微信号', 'Please enter your WeChat ID'));
+      return;
+    }
+    if (!privacyConsent) {
+      setFormError(t('请先同意信息使用说明', 'Please agree to the information use notice'));
+      return;
+    }
+    const fields = item.registration_fields ?? [];
+    const missingField = fields.find((field) => {
+      if (!field.required) return false;
+      const value = registrationAnswers[field.id];
+      return Array.isArray(value) ? value.length === 0 : !value?.trim();
+    });
+    if (missingField) {
+      setFormError(t(`请填写：${missingField.label}`, `Please complete: ${missingField.label}`));
       return;
     }
     setFormError('');
     setBusy(true);
     try {
+      const answers = fields.flatMap((field) => {
+        const value = registrationAnswers[field.id];
+        if (value === undefined || (Array.isArray(value) ? value.length === 0 : !value.trim())) return [];
+        return [{ id: field.id, label: field.label, value }];
+      });
       const res = await registerEvent(item.id, {
         name: trimmedName,
         phone: trimmedPhone,
         wechat: trimmedWechat,
         note: form.note.trim(),
+        registration_answers: answers,
+        privacy_consent: privacyConsent,
       });
       if (typeof res.registered === 'number') {
         setItem((prev) => prev ? { ...prev, registered: res.registered as number } : prev);
       }
       if (!res.success) {
         if (res.reason === 'already_registered') {
-          setRegistered(true);
-          toast.error(t('你已报名该活动', 'You already registered'));
+          if (user) setRegistered(true);
+          else setGuestRegistered(true);
+          toast.error(t('这个微信号已报名该活动', 'This WeChat ID is already registered for this event'));
         } else if (res.reason === 'full') {
           toast.error(t('名额已满', 'This event is fully booked'));
+        } else if (res.reason === 'required_field') {
+          const label = fields.find((field) => field.id === res.field_id)?.label ?? '';
+          toast.error(t(`请填写：${label}`, `Please complete: ${label}`));
+        } else if (res.reason === 'wechat_required') {
+          setFormError(t('请填写微信号', 'Please enter your WeChat ID'));
+        } else if (res.reason === 'invalid_name') {
+          setFormError(t('请填写姓名，且不超过 120 个字符', 'Enter a name no longer than 120 characters'));
+        } else if (res.reason === 'consent_required') {
+          setFormError(t('请先同意信息使用说明', 'Please agree to the information use notice'));
+        } else if (res.reason === 'invalid_fields') {
+          toast.error(t('报名信息格式有误，请检查后重试', 'Some answers are invalid. Please review and try again.'));
         } else {
           toast.error(t('活动不存在或已下线', 'Event not found'));
         }
-        setBusy(false);
         return;
       }
-      setRegistered(true);
+      if (user) setRegistered(true);
+      else setGuestRegistered(true);
       setRegisterDialogOpen(false);
       resetForm();
       toast.success(t('报名成功', 'Registered successfully'));
@@ -196,7 +277,7 @@ export default function EventDetailPage() {
     } finally {
       setBusy(false);
     }
-  }, [user, item, registered, form, resetForm, t]);
+  }, [user, item, registered, guestRegistered, form, registrationAnswers, privacyConsent, resetForm, t]);
 
   if (loading) {
     return (
@@ -222,8 +303,9 @@ export default function EventDetailPage() {
   const city = lang === 'en' && item.city_en ? item.city_en : item.city;
   const theme = lang === 'en' && item.theme_en ? item.theme_en : item.theme;
   const location = lang === 'en' && item.location_en ? item.location_en : item.location;
-  const pct = item.capacity > 0 ? Math.min(100, Math.round((item.registered / item.capacity) * 100)) : 0;
-  const full = item.registered >= item.capacity;
+  const registeredCount = getEventRegistrationCount(item.registered, item.base_registered);
+  const { percentage, progress } = getEventRegistrationProgress(registeredCount, item.capacity);
+  const registrationFormReady = Array.isArray(item.registration_fields);
 
   return (
     <article className="mx-auto max-w-3xl px-4 py-10 md:px-8 md:py-16">
@@ -285,19 +367,20 @@ export default function EventDetailPage() {
         </div>
         <div className="space-y-2">
           <div className="flex items-center justify-between font-mono-label text-xs text-muted-foreground">
-            <span className="flex items-center gap-1"><Users className="h-3.5 w-3.5" />{item.registered}/{item.capacity}</span>
-            <span>{pct}%</span>
+            <span className="flex items-center gap-1"><Users className="h-3.5 w-3.5" />{registeredCount}/{item.capacity}</span>
+            <span>{percentage}%</span>
           </div>
-          <Progress value={pct} className="h-1" />
+          <Progress value={progress} className="h-1" />
         </div>
         <Button
-          onClick={registered ? handleRegister : openRegisterDialog}
-          disabled={busy || (!registered && full)}
+          onClick={registered ? handleRegister : guestRegistered ? undefined : openRegisterDialog}
+          disabled={busy || guestRegistered || (!registered && !registrationFormReady)}
           variant={registered ? 'outline' : 'default'}
           className="w-full font-mono-label text-xs uppercase tracking-wider"
         >
-          {registered ? t('取消报名', 'Cancel registration') : full ? t('名额已满', 'Sold out') : t('立即报名', 'Register now')}
+          {registered ? t('取消报名', 'Cancel registration') : guestRegistered ? t('已提交报名', 'Registration submitted') : !registrationFormReady ? t('报名表更新中', 'Registration form updating') : t('立即报名', 'Register now')}
         </Button>
+        {!registrationFormReady && <p className="mt-2 text-center text-xs text-muted-foreground">{t('报名服务正在升级，请稍后再试。', 'Registration is being updated. Please try again shortly.')}</p>}
       </div>
 
       {/* 活动报名表单弹窗 */}
@@ -310,24 +393,45 @@ export default function EventDetailPage() {
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-4">
+            {!user && (
+              <Button type="button" variant="outline" onClick={handleWechatLogin} className="w-full border-[#07c160] bg-[#07c160] text-white hover:bg-[#06ad56] hover:text-white">
+                {t('微信扫码登录 / 注册', 'Continue with WeChat')}
+              </Button>
+            )}
+            <p className="text-center text-xs text-muted-foreground">
+              {user ? t('姓名和已有手机号会自动带入；微信号仍需填写', 'Name and saved phone are prefilled; enter your WeChat ID below') : t('登录可带入已有姓名和手机号；微信号仍需填写，也可以不登录直接填表', 'Sign in to prefill saved name and phone; WeChat ID is still required, or continue without an account')}
+            </p>
             <div className="space-y-1.5">
               <Label htmlFor="reg-name" className="font-mono-label text-xs uppercase tracking-wider text-muted-foreground">{t('姓名', 'Name')} *</Label>
-              <Input id="reg-name" value={form.name} onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))} className="px-3" placeholder={t('你的姓名', 'Your name')} />
+              <Input id="reg-name" value={form.name} maxLength={120} onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))} className="px-3" placeholder={t('你的姓名', 'Your name')} />
             </div>
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div className="space-y-1.5">
-                <Label htmlFor="reg-phone" className="font-mono-label text-xs uppercase tracking-wider text-muted-foreground">{t('电话', 'Phone')}</Label>
-                <Input id="reg-phone" type="tel" value={form.phone} onChange={(e) => setForm((f) => ({ ...f, phone: e.target.value }))} className="px-3" placeholder={t('手机号码', 'Phone number')} />
+                <Label htmlFor="reg-phone" className="font-mono-label text-xs uppercase tracking-wider text-muted-foreground">{t('手机号（选填）', 'Phone (optional)')}</Label>
+                <Input id="reg-phone" type="tel" value={form.phone} maxLength={40} onChange={(e) => setForm((f) => ({ ...f, phone: e.target.value }))} className="px-3" placeholder={t('手机号码', 'Phone number')} />
               </div>
               <div className="space-y-1.5">
-                <Label htmlFor="reg-wechat" className="font-mono-label text-xs uppercase tracking-wider text-muted-foreground">{t('微信', 'WeChat')}</Label>
-                <Input id="reg-wechat" value={form.wechat} onChange={(e) => setForm((f) => ({ ...f, wechat: e.target.value }))} className="px-3" placeholder={t('微信号', 'WeChat ID')} />
+                <Label htmlFor="reg-wechat" className="font-mono-label text-xs uppercase tracking-wider text-muted-foreground">{t('微信号', 'WeChat ID')} *</Label>
+                <Input id="reg-wechat" value={form.wechat} maxLength={128} onChange={(e) => setForm((f) => ({ ...f, wechat: e.target.value }))} required className="px-3" placeholder={t('请填写微信号', 'Your WeChat ID')} />
               </div>
             </div>
+            {(item.registration_fields ?? []).map((field) => (
+              <RegistrationFieldInput
+                key={field.id}
+                field={field}
+                value={registrationAnswers[field.id]}
+                onChange={(value) => setRegistrationAnswers((answers) => ({ ...answers, [field.id]: value }))}
+                t={t}
+              />
+            ))}
             <div className="space-y-1.5">
               <Label htmlFor="reg-note" className="font-mono-label text-xs uppercase tracking-wider text-muted-foreground">{t('备注', 'Note')}</Label>
-              <Textarea id="reg-note" value={form.note} onChange={(e) => setForm((f) => ({ ...f, note: e.target.value }))} className="px-3" rows={3} placeholder={t('其他需要说明的事项', 'Anything else')} />
+              <Textarea id="reg-note" value={form.note} maxLength={2000} onChange={(e) => setForm((f) => ({ ...f, note: e.target.value }))} className="px-3" rows={3} placeholder={t('其他需要说明的事项', 'Anything else')} />
             </div>
+            <label className="flex cursor-pointer items-start gap-2 text-xs leading-relaxed text-muted-foreground">
+              <input type="checkbox" checked={privacyConsent} onChange={(e) => setPrivacyConsent(e.target.checked)} className="mt-0.5 accent-primary" />
+              <span>{t('我同意主办方使用以上信息处理本次活动报名并与我联系。', 'I agree that the organizer may use this information to manage this event registration and contact me.')}</span>
+            </label>
             {formError && <p className="text-sm text-destructive text-pretty">{formError}</p>}
             <div className="flex gap-3">
               <Button variant="outline" className="flex-1 font-mono-label text-xs uppercase tracking-wider" onClick={() => setRegisterDialogOpen(false)} disabled={busy}>
@@ -348,5 +452,58 @@ export default function EventDetailPage() {
         shareUrl={`${typeof window !== 'undefined' ? window.location.origin : ''}/events/${item.id}`}
       />
     </article>
+  );
+}
+
+function RegistrationFieldInput({
+  field,
+  value,
+  onChange,
+  t,
+}: {
+  field: EventRegistrationField;
+  value: string | string[] | undefined;
+  onChange: (value: string | string[]) => void;
+  t: (zh: string, en: string) => string;
+}) {
+  const id = `reg-custom-${field.id}`;
+  const inputClass = 'w-full rounded-md border border-input bg-background px-3 py-2 text-sm';
+  const options = field.options ?? [];
+
+  let input: React.ReactNode;
+  if (field.type === 'textarea') {
+    input = <Textarea id={id} value={typeof value === 'string' ? value : ''} onChange={(e) => onChange(e.target.value)} placeholder={field.placeholder} rows={3} />;
+  } else if (field.type === 'select') {
+    input = (
+      <select id={id} value={typeof value === 'string' ? value : ''} onChange={(e) => onChange(e.target.value)} className={inputClass}>
+        <option value="">{t('请选择', 'Choose an option')}</option>
+        {options.map((option) => <option key={option} value={option}>{option}</option>)}
+      </select>
+    );
+  } else if (field.type === 'multiselect') {
+    input = (
+      <select
+        id={id}
+        multiple
+        value={Array.isArray(value) ? value : []}
+        onChange={(e) => onChange(Array.from(e.currentTarget.selectedOptions, (option) => option.value))}
+        className={inputClass}
+        size={Math.min(4, Math.max(2, options.length))}
+      >
+        {options.map((option) => <option key={option} value={option}>{option}</option>)}
+      </select>
+    );
+  } else {
+    const type = field.type === 'phone' ? 'tel' : field.type === 'email' ? 'email' : 'text';
+    input = <Input id={id} type={type} value={typeof value === 'string' ? value : ''} onChange={(e) => onChange(e.target.value)} placeholder={field.placeholder} className="px-3" />;
+  }
+
+  return (
+    <div className="space-y-1.5">
+      <Label htmlFor={id} className="font-mono-label text-xs uppercase tracking-wider text-muted-foreground">
+        {field.label}{field.required ? ' *' : ` · ${t('选填', 'optional')}`}
+      </Label>
+      {input}
+    </div>
   );
 }

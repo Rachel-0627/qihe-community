@@ -35,7 +35,7 @@ React 18 + TypeScript + Vite + Tailwind + shadcn/ui ｜ 后端 Supabase（Postgr
 | `EventsPage.tsx` (311) ⚠️ | 活动（城市组局）列表 + 日历视图 |
 | `DiscussPage.tsx` | 「交流与连接」页面：交流讨论分类/搜索/排序/分页，另有成员匹配页签；帖子仍走原审核流程 |
 | `community/CommunityConnections.tsx` | 成员连接档案、隐私开关、真实候选推荐、申请与连接状态、联系方式授权和通知 |
-| `EventDetailPage.tsx` (332) ⚠️ | 活动详情 |
+| `EventDetailPage.tsx` | 活动详情与报名；支持游客直填、微信 OAuth、活动自定义问题 |
 | `ToolsPage.tsx` (38) | 工具页外壳 |
 | `ProfilePage.tsx` (380) ⚠️ | 个人中心。容器用 `mx-auto max-w-7xl px-4 md:px-8`，**和项目库/工具/案例/活动保持一致**——页面间左边界不一致，来回切换整页会横向跳。左栏：身份名片 → 我的等级 → 经验值规则 → 快捷入口；右栏：我的投稿 → 我报名的活动。等级信息只在左栏出现一次（原先左右各一份） |
 | `ProfileImageProviderPage.tsx` (35) | 个人生图 API 配置页外壳 |
@@ -128,7 +128,7 @@ React 18 + TypeScript + Vite + Tailwind + shadcn/ui ｜ 后端 Supabase（Postgr
 | `AdminCases.tsx` (365) ⚠️ / `AdminCaseFilters.tsx` (120) | 案例管理 / 案例筛选维度管理 |
 | `AdminProjects.tsx` (398) ⚠️ / `AdminProjectFilters.tsx` (152) | 项目管理 / 项目筛选维度管理 |
 | `PreviewChapterPicker.tsx` (72) | 付费项目的「免费试看章节」勾选框，读编辑器里的实时正文 |
-| `AdminEvents.tsx` (331) ⚠️ / `AdminEventFilters.tsx` (145) | 活动管理 / 活动筛选维度管理 |
+| `AdminEvents.tsx` | 活动管理、报名问题配置、报名名单实时查看与导出 / `AdminEventFilters.tsx` 管理活动筛选维度 |
 | `AdminPromptCases.tsx` (255) ⚠️ / `AdminPromptCaseFilters.tsx` (139) | 提示词案例管理 / 其筛选维度管理 |
 | `AdminAccounts.tsx` (266) ⚠️ | 用户账号管理 |
 | `AdminBenefits.tsx` (215) ⚠️ | 会员权益配置 |
@@ -155,7 +155,7 @@ React 18 + TypeScript + Vite + Tailwind + shadcn/ui ｜ 后端 Supabase（Postgr
 
 | 文件 | 职责 |
 |---|---|
-| `api.ts` (1099) ⚠️⚠️ | **所有 Supabase 数据读写集中在这里**。最该拆的文件 |
+| `api.ts` | 所有 Supabase 数据读写集中在这里；活动报名 RPC、微信 OAuth、报名名单读取也在此处 |
 | `documentImport.ts` (507) ⚠️ | 导入 Word/PDF/Excel 转正文（用到 pdfjs、xlsx） |
 | `sse.ts` (108) | SSE 流式响应处理，用于 AI 对话逐字输出 |
 | `useLocalDraft.ts` (118) | 草稿自动存本地，防止编辑丢失 |
@@ -199,8 +199,11 @@ React 18 + TypeScript + Vite + Tailwind + shadcn/ui ｜ 后端 Supabase（Postgr
 
 | 路径 | 职责 |
 |---|---|
-| `migrations/` | 52 个数据库迁移脚本，按编号顺序执行；00052 为待审的交流与连接迁移，不能在生产环境未经确认执行 |
+| `migrations/` | 数据库迁移脚本按编号顺序执行；00052 为交流与连接，00053 为活动基础报名人数，00054 为可配置报名问题与游客报名，00055 将活动目标人数改为仅用于进度参考 |
 | `migrations/00052_community_connections.sql` | 讨论分类、互动计数与隐藏状态；成员连接档案、规则匹配 RPC、申请/屏蔽/反馈、联系方式授权、通知、举报与管理员统计。需 Supabase 项目持有人审阅并部署 |
+| `migrations/00053_add_event_base_registered.sql` | 管理员维护活动基础报名人数；初始报名容量判断由后续迁移更新 |
+| `migrations/00054_event_registration_forms_and_guest_signup.sql` | 活动报名问题配置、访客及登录用户共用的报名 RPC、微信号去重、同意记录、管理员导出视图权限与报名实时订阅 |
+| `migrations/00055_event_registration_target_is_not_a_limit.sql` | 报名总数可超过目标人数；保留原报名校验并移除目标人数硬限制 |
 | `migrations/00039_…submissions.sql` | 投稿表 + RLS + `review_submission()` 审核落地函数 |
 | `migrations/00040_…preview_chapters.sql` | `projects.preview_chapters` 列 + 重写 `get_project_content()`：目录全给、正文按章节切 |
 | `migrations/00041_…intro_leak.sql` | 收紧「引言免费」：必须真的切出章节、且引言 ≤2000 字符，否则不给 |
