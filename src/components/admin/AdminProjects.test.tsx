@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
@@ -13,6 +13,8 @@ const mocks = vi.hoisted(() => ({
   isProjectGalleryReady: vi.fn(),
   fetchProjectContent: vi.fn(),
   toggleProjectPinned: vi.fn(),
+  toastError: vi.fn(),
+  toastSuccess: vi.fn(),
   navigate: vi.fn(),
   profile: { role: 'admin' },
   t: (zh: string) => zh,
@@ -40,6 +42,7 @@ vi.mock('@/lib/api', () => ({
 vi.mock('@/contexts/I18nContext', () => ({ useI18n: () => ({ t: mocks.t, lang: 'zh' }) }));
 vi.mock('@/contexts/AuthContext', () => ({ useAuth: () => ({ profile: mocks.profile }) }));
 vi.mock('react-router-dom', () => ({ useNavigate: () => mocks.navigate }));
+vi.mock('sonner', () => ({ toast: { error: mocks.toastError, success: mocks.toastSuccess } }));
 vi.mock('@/lib/documentImport', () => ({ importMarkdown: vi.fn(), importDocx: vi.fn(), importPdf: vi.fn() }));
 vi.mock('@/lib/useLocalDraft', () => ({ useLocalDraft: () => ({ clearDraft: vi.fn() }) }));
 vi.mock('@/components/editor/ImmersiveEditor', async () => {
@@ -88,6 +91,20 @@ describe('AdminProjects save', () => {
     await waitFor(() => expect(screen.queryByRole('button', { name: '保存' })).toBeNull());
   });
 
+  it('shows the underlying error when saving a project fails', async () => {
+    mocks.saveProject.mockRejectedValue(new Error('permission denied for table projects'));
+    render(<AdminProjects />);
+
+    fireEvent.click(await screen.findByRole('button', { name: '新建项目' }));
+    const dialog = await screen.findByRole('dialog');
+    const titleInput = dialog.querySelector('input');
+    if (!titleInput) throw new Error('Project title input was not rendered');
+    fireEvent.change(titleInput, { target: { value: '保存错误测试' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: '保存' }));
+
+    await waitFor(() => expect(mocks.toastError).toHaveBeenCalledWith(expect.stringContaining('permission denied for table projects')));
+  });
+
   it('deletes only the selected projects after explicit confirmation', async () => {
     mocks.fetchProjects.mockResolvedValue([
       { id: 'p1', title: '重复项目一', scene: 'AI', access_level: 'free', likes: 0, favorites: 0, views: 0 },
@@ -117,3 +134,4 @@ describe('AdminProjects save', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: '添加图片' })).toHaveProperty('disabled', false));
   });
 });
+

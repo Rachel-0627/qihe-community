@@ -146,7 +146,15 @@ export default function AdminProjects() {
         );
       }
       fetchProjects().then(setItems);
-    } catch { toast.error(t('保存失败', 'Save failed')); }
+    } catch (error) {
+      console.error('AdminProjects: save failed', error);
+      const detail = error instanceof Error
+        ? error.message
+        : typeof error === 'object' && error !== null && 'message' in error && typeof error.message === 'string'
+          ? error.message
+          : '';
+      toast.error(detail ? t(`保存失败：${detail}`, `Save failed: ${detail}`) : t('保存失败，请查看浏览器控制台', 'Save failed. Check the browser console'));
+    }
     finally {
       savingRef.current = false;
       setSaving(false);
@@ -579,3 +587,4 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
     </div>
   );
 }
+

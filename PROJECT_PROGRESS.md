@@ -126,3 +126,17 @@
 - 验证：回归测试 1 项、TypeScript 检查、EventDetailPage Biome lint、生产构建和 `git diff --check` 通过；构建仍有既有 Tailwind 类名歧义、GSAP 动态导入和大包体积提示。
 - 未读取或操作 Supabase；本轮未手动操作部署。推送 GitHub `main` 可能触发仓库自动部署，线上完成状态未核验。
 
+## 2026-12-03 后台项目保存错误明细
+
+- `/admin` 项目保存失败时，原处理逻辑会吞掉 Supabase 返回的错误，只显示通用“保存失败”。现在将错误详情记录到控制台，并在管理员提示中显示具体错误文本，便于区分权限、字段和网络问题。
+- 新增回归用例，确认底层保存错误会出现在提示中。没有重试用户当前表单，也没有向 Supabase 写入数据；实际失败原因仍需根据界面显示的具体错误确认。
+- 验证：AdminProjects 测试 1 个文件、4 项通过；TypeScript、Biome、生产构建和 `git diff --check` 通过。构建保留既有 Tailwind、GSAP 和大包体积提示。
+- 诊断阶段没有重试用户当前表单或操作 Supabase；取得实际错误后，根因与后续修复记录见下一节。
+
+## 2026-12-03 项目表缺少写入权限
+
+- 用户提供的实际错误为 `permission denied for table projects`。项目表已有仅管理员可写的 RLS policy，但现有迁移未授予 `authenticated` 角色表级 `INSERT`、`UPDATE`、`DELETE` 权限；Postgres 会在 RLS 判断前拒绝请求。
+- 新增 `00056_grant_admin_project_writes.sql`，只授予认证角色 DML 权限，继续依赖现有管理员 RLS policy 限定管理员；未授予 `anon` 权限，也未放宽项目正文读取列权限。
+- 验证：检查 `00001` 管理员 RLS policy 与 `00008` 项目 SELECT 列白名单；迁移语句仅补 DML grants。未连接或操作 Supabase，需由项目持有人在目标库应用 `00056` 后验证保存。
+- 迁移脚本、后台错误提示与文档按用户此前的要求同步到 GitHub `main`；没有直接应用 Supabase 迁移。
+
