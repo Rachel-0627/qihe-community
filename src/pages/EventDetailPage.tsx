@@ -14,7 +14,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Progress } from '@/components/ui/progress';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { totalCount } from '@/lib/utils';
-import { getEventRegistrationCount } from '@/lib/eventRegistrationCount';
+import { getEventRegistrationCount, getEventRegistrationProgress } from '@/lib/eventRegistrationCount';
 import type { EventItem, EventRegistrationField } from '@/types/types';
 import ShareDialog, { ShareButton } from '@/components/common/ShareDialog';
 
@@ -304,8 +304,7 @@ export default function EventDetailPage() {
   const theme = lang === 'en' && item.theme_en ? item.theme_en : item.theme;
   const location = lang === 'en' && item.location_en ? item.location_en : item.location;
   const registeredCount = getEventRegistrationCount(item.registered, item.base_registered);
-  const pct = item.capacity > 0 ? Math.min(100, Math.round((registeredCount / item.capacity) * 100)) : 0;
-  const full = registeredCount >= item.capacity;
+  const { percentage, progress } = getEventRegistrationProgress(registeredCount, item.capacity);
   const registrationFormReady = Array.isArray(item.registration_fields);
 
   return (
@@ -369,17 +368,17 @@ export default function EventDetailPage() {
         <div className="space-y-2">
           <div className="flex items-center justify-between font-mono-label text-xs text-muted-foreground">
             <span className="flex items-center gap-1"><Users className="h-3.5 w-3.5" />{registeredCount}/{item.capacity}</span>
-            <span>{pct}%</span>
+            <span>{percentage}%</span>
           </div>
-          <Progress value={pct} className="h-1" />
+          <Progress value={progress} className="h-1" />
         </div>
         <Button
           onClick={registered ? handleRegister : guestRegistered ? undefined : openRegisterDialog}
-          disabled={busy || (!registered && full) || guestRegistered || (!registered && !registrationFormReady)}
+          disabled={busy || guestRegistered || (!registered && !registrationFormReady)}
           variant={registered ? 'outline' : 'default'}
           className="w-full font-mono-label text-xs uppercase tracking-wider"
         >
-          {registered ? t('取消报名', 'Cancel registration') : guestRegistered ? t('已提交报名', 'Registration submitted') : full ? t('名额已满', 'Sold out') : !registrationFormReady ? t('报名表更新中', 'Registration form updating') : t('立即报名', 'Register now')}
+          {registered ? t('取消报名', 'Cancel registration') : guestRegistered ? t('已提交报名', 'Registration submitted') : !registrationFormReady ? t('报名表更新中', 'Registration form updating') : t('立即报名', 'Register now')}
         </Button>
         {!registrationFormReady && <p className="mt-2 text-center text-xs text-muted-foreground">{t('报名服务正在升级，请稍后再试。', 'Registration is being updated. Please try again shortly.')}</p>}
       </div>

@@ -269,7 +269,10 @@ export default function AdminEvents() {
                     </Select>
                   </Field>
                   <Field label={t('地点', 'Location')}><Input value={editing.location || ''} onChange={(e) => setEditing({ ...editing, location: e.target.value })} className="px-3" /></Field>
-                  <Field label={t('名额', 'Capacity')}><Input type="number" value={editing.capacity || 0} onChange={(e) => setEditing({ ...editing, capacity: Number(e.target.value) })} className="px-3" /></Field>
+                  <Field label={t('目标人数（仅进度参考）', 'Registration target (progress only)')}>
+                    <Input type="number" value={editing.capacity || 0} onChange={(e) => setEditing({ ...editing, capacity: Number(e.target.value) })} className="px-3" />
+                    <p className="mt-1 text-xs text-muted-foreground">{t('达到目标后仍可继续报名。', 'Registration stays open after reaching the target.')}</p>
+                  </Field>
                 </div>
                 <div className="space-y-3 border-t border-border pt-4">
                   <div className="flex items-center justify-between gap-3">
@@ -385,7 +388,7 @@ export default function AdminEvents() {
               <th className="whitespace-nowrap px-4 py-3 text-left font-mono-label text-xs uppercase tracking-wider text-muted-foreground">{t('标题', 'Title')}</th>
               <th className="whitespace-nowrap px-4 py-3 text-left font-mono-label text-xs uppercase tracking-wider text-muted-foreground">{t('城市', 'City')}</th>
               <th className="whitespace-nowrap px-4 py-3 text-left font-mono-label text-xs uppercase tracking-wider text-muted-foreground">{t('主题', 'Theme')}</th>
-              <th className="whitespace-nowrap px-4 py-3 text-right font-mono-label text-xs uppercase tracking-wider text-muted-foreground">{t('报名', 'Registered')}</th>
+              <th className="whitespace-nowrap px-4 py-3 text-right font-mono-label text-xs uppercase tracking-wider text-muted-foreground">{t('报名/目标', 'Registered/target')}</th>
               <th className="whitespace-nowrap px-4 py-3 text-right font-mono-label text-xs uppercase tracking-wider text-muted-foreground">{t('点赞', 'Likes')}</th>
               <th className="whitespace-nowrap px-4 py-3 text-right font-mono-label text-xs uppercase tracking-wider text-muted-foreground">{t('收藏', 'Saved')}</th>
               <th className="whitespace-nowrap px-4 py-3 text-right font-mono-label text-xs uppercase tracking-wider text-muted-foreground">{t('浏览', 'Views')}</th>

@@ -199,10 +199,11 @@ React 18 + TypeScript + Vite + Tailwind + shadcn/ui ｜ 后端 Supabase（Postgr
 
 | 路径 | 职责 |
 |---|---|
-| `migrations/` | 数据库迁移脚本按编号顺序执行；00052 为交流与连接，00053 为活动基础报名人数，00054 为可配置报名问题、游客报名与实时名单 |
+| `migrations/` | 数据库迁移脚本按编号顺序执行；00052 为交流与连接，00053 为活动基础报名人数，00054 为可配置报名问题与游客报名，00055 将活动目标人数改为仅用于进度参考 |
 | `migrations/00052_community_connections.sql` | 讨论分类、互动计数与隐藏状态；成员连接档案、规则匹配 RPC、申请/屏蔽/反馈、联系方式授权、通知、举报与管理员统计。需 Supabase 项目持有人审阅并部署 |
-| `migrations/00053_add_event_base_registered.sql` | 管理员维护活动基础报名人数；报名容量按基础人数与线上报名数合计校验 |
-| `migrations/00054_event_registration_forms_and_guest_signup.sql` | 活动报名问题配置、游客报名 RPC、微信号去重、同意记录、管理员导出视图权限与报名实时订阅 |
+| `migrations/00053_add_event_base_registered.sql` | 管理员维护活动基础报名人数；初始报名容量判断由后续迁移更新 |
+| `migrations/00054_event_registration_forms_and_guest_signup.sql` | 活动报名问题配置、访客及登录用户共用的报名 RPC、微信号去重、同意记录、管理员导出视图权限与报名实时订阅 |
+| `migrations/00055_event_registration_target_is_not_a_limit.sql` | 报名总数可超过目标人数；保留原报名校验并移除目标人数硬限制 |
 | `migrations/00039_…submissions.sql` | 投稿表 + RLS + `review_submission()` 审核落地函数 |
 | `migrations/00040_…preview_chapters.sql` | `projects.preview_chapters` 列 + 重写 `get_project_content()`：目录全给、正文按章节切 |
 | `migrations/00041_…intro_leak.sql` | 收紧「引言免费」：必须真的切出章节、且引言 ≤2000 字符，否则不给 |
