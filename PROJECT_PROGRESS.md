@@ -1,5 +1,23 @@
 # 启禾社区 · 项目进度
 
+## 2026-12-03 城市组局报名表
+
+- 按用户确认的 A 方案，报名可游客直填，也可通过微信 OAuth 登录后报名；姓名和微信号必填，手机号选填。额外问题按活动配置，支持文本、长文本、邮箱、手机号、单选和多选，并可设置必填、提示、选项与顺序。
+- 报名答案随提交时的问题标题保存，之后编辑活动问题不会改变历史报名答案。提交时记录信息用途同意时间；微信号由数据库强制必填并按活动去重。
+- 后台活动编辑器可管理自定义问题；报名名单新增自定义答案列、Excel 导出字段，并在名单打开期间监听实时变更，每 15 秒自动刷新作为备用。
+- 新迁移 `00054_event_registration_forms_and_guest_signup.sql` 增加问题配置与答案列、游客报名 RPC、仅本人或管理员可见的报名导出视图、Realtime 发布设置，以及无邮箱 OAuth 用户的用户名回退。真实微信授权需 Supabase 配置 `custom:wechat` 自定义 OAuth2 提供商和微信开放平台回调信息；客户端不含密钥。
+- 本轮没有操作 Supabase。朋友需确认 `00053` 已应用（未应用则先执行），再执行 `00054`；配置微信自定义 OAuth2 提供商和 Auth 回跳地址，并确认 `event_registrations` 已加入 `supabase_realtime` 发布。配置完成前，游客报名和微信登录无法连通数据库/授权服务。
+- 验证：`pnpm exec tsgo -p tsconfig.check.json` 通过；`pnpm exec biome lint .` 通过（有 `recommended` 配置弃用提示）；报名人数相关测试 2 个文件、5 项通过；`npm run build` 通过（保留 Tailwind 类名歧义、GSAP 动态导入及 chunk 大小提示）；`git diff --check` 通过。
+
+## 2026-11-18 个人资料与活动报名人数（本地未提交）
+
+- 延续上一轮本地实现：个人资料的空白栏位显示示例提示，并修复标点输入问题；活动报名人数拆分为线上报名 `registered` 与管理员维护的基础报名 `base_registered`，列表、卡片、详情和容量判断按两者合计显示/校验。
+- 迁移 `00053_add_event_base_registered.sql` 为活动增加 `base_registered`，并更新 `register_event`，使容量判断和线上报名计数保留事务内处理。
+- 本轮修复后台编辑活动的旧值覆盖问题：编辑表单保留 `registered` 用于展示，但保存载荷剔除该字段，避免编辑打开后发生的新报名被旧计数覆盖；新增回归用例检查保存请求不携带 `registered`。
+- 验证：活动管理与报名人数工具测试 2 个文件、5 项通过；`pnpm exec tsgo -p tsconfig.check.json`、`pnpm exec biome lint .`、`npm run build` 和 `git diff --check` 均通过。Biome 提示配置中的 `recommended` 字段已弃用；构建仍提示 Tailwind 类名歧义、GSAP 动态导入无效及 chunk 偏大。
+- 数据库边界：本轮没有连接或操作 Supabase。活动基础报名功能上线前，需由项目持有人在目标 Supabase 项目应用迁移 `00053_add_event_base_registered.sql`；迁移会新增活动列并替换 `register_event` 函数以纳入基础人数容量判断，不会改写现有线上报名记录。未应用时基础人数编辑不可用，线上容量判断仍是旧逻辑。
+- 本轮未提交、推送或部署。工作区还包含上一轮本地改动。
+
 ## 2026-11-16 个人 Supabase 开发环境
 
 - 新建项目 `qihe-ai-dev`，项目 ID `kutptolrwhsnrleekjpb`，Supabase 自动选择悉尼区域。新库已通过 Session Pooler 完成迁移；项目数据库密码以 Windows DPAPI 加密保存在用户本机 AppData，密钥没有写入项目文档或 Git。

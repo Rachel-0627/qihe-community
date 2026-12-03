@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { Eye, Share2 } from 'lucide-react';
 import { useI18n } from '@/contexts/I18nContext';
 import { totalCount, displayViews } from '@/lib/utils';
+import { getEventRegistrationCount } from '@/lib/eventRegistrationCount';
 import { Badge } from '@/components/ui/badge';
 import InteractionButton from './InteractionButton';
 import MediaFrame from './MediaFrame';
@@ -26,7 +27,7 @@ function getEventStatus(item: EventItem): EventStatus {
   // 旧活动没录结束时间，退回用开始时间。
   const endTime = new Date(item.event_end_date || item.event_date).getTime();
   const capacity = item.capacity ?? 0;
-  const registered = item.registered ?? 0;
+  const registered = getEventRegistrationCount(item.registered, item.base_registered);
   if (endTime < Date.now()) return 'ended';
   if (capacity > 0 && registered >= capacity) return 'full';
   return 'open';

@@ -8,10 +8,11 @@ interface NumberFieldProps {
   onChange: (v: number) => void;
   actual?: number | null;
   min?: number;
+  disabled?: boolean;
 }
 
 /** 后台数字输入框：整行可点击聚焦，加大触控区域 */
-export default function NumberField({ label, value, onChange, actual, min = 0 }: NumberFieldProps) {
+export default function NumberField({ label, value, onChange, actual, min = 0, disabled = false }: NumberFieldProps) {
   const id = useId();
   return (
     <label htmlFor={id} className="block cursor-pointer space-y-1.5 rounded border border-border bg-card p-3 transition-colors hover:border-muted-foreground/30">
@@ -27,6 +28,7 @@ export default function NumberField({ label, value, onChange, actual, min = 0 }:
         id={id}
         type="number"
         min={min}
+        disabled={disabled}
         value={value ?? 0}
         onChange={(e) => onChange(Math.max(min, Math.floor(Number(e.target.value) || 0)))}
         className="h-11 px-3 text-base"
