@@ -1,3 +1,6 @@
+-- 可重复执行：已有对象在本事务中检查或重建；失败时整体回滚。
+BEGIN;
+
 -- 交流与连接：讨论分类、反馈，以及隐私受控的成员连接。
 -- 只提交迁移文件；应用前须由项目 Supabase 管理员在合适环境审阅并执行。
 
@@ -8,15 +11,25 @@ UPDATE public.site_settings SET value = 'Connect & Exchange'
 
 ALTER TABLE public.discussion_posts
   ADD COLUMN IF NOT EXISTS category text NOT NULL DEFAULT '随想交流';
-ALTER TABLE public.discussion_posts
-  ADD CONSTRAINT discussion_posts_category_check
-  CHECK (category IN ('实践分享', '问题求助', '观点讨论', '合作需求', '随想交流'));
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint
+    WHERE conrelid = 'public.discussion_posts'::regclass
+      AND conname = 'discussion_posts_category_check'
+  ) THEN
+    ALTER TABLE public.discussion_posts
+      ADD CONSTRAINT discussion_posts_category_check
+      CHECK (category IN ('实践分享', '问题求助', '观点讨论', '合作需求', '随想交流'));
+  END IF;
+END $$;
 ALTER TABLE public.discussion_posts ADD COLUMN IF NOT EXISTS likes_count integer NOT NULL DEFAULT 0;
 ALTER TABLE public.discussion_posts ADD COLUMN IF NOT EXISTS favorites_count integer NOT NULL DEFAULT 0;
 ALTER TABLE public.discussion_posts ADD COLUMN IF NOT EXISTS is_hidden boolean NOT NULL DEFAULT false;
 
 -- 00043 的策略名留着旧表名前缀，必须先移除；策略默认 OR 连接，漏掉它会让隐藏帖子仍公开。
 DROP POLICY IF EXISTS business_posts_read ON public.discussion_posts;
+DROP POLICY IF EXISTS discussion_posts_read ON public.discussion_posts;
 DROP POLICY IF EXISTS discussion_posts_read ON public.discussion_posts;
 CREATE POLICY discussion_posts_read ON public.discussion_posts FOR SELECT
   USING (NOT COALESCE(is_hidden, false) OR public.get_user_role(auth.uid()) = 'admin'::public.user_role);
@@ -59,12 +72,16 @@ BEGIN
     favorites_count = GREATEST(0, favorites_count - CASE WHEN OLD.kind = 'favorite' THEN 1 ELSE 0 END) WHERE id = OLD.post_id;
   RETURN OLD;
 END $$;
+DROP TRIGGER IF EXISTS update_discussion_reaction_counts ON public.discussion_reactions;
 CREATE TRIGGER update_discussion_reaction_counts
   AFTER INSERT OR DELETE ON public.discussion_reactions FOR EACH ROW EXECUTE FUNCTION public.update_discussion_reaction_counts();
 ALTER TABLE public.discussion_reactions ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS discussion_reactions_read ON public.discussion_reactions;
 CREATE POLICY discussion_reactions_read ON public.discussion_reactions FOR SELECT TO authenticated
   USING (user_id = auth.uid() OR public.get_user_role(auth.uid()) = 'admin'::public.user_role);
+DROP POLICY IF EXISTS discussion_reactions_insert ON public.discussion_reactions;
 CREATE POLICY discussion_reactions_insert ON public.discussion_reactions FOR INSERT TO authenticated WITH CHECK (user_id = auth.uid());
+DROP POLICY IF EXISTS discussion_reactions_delete ON public.discussion_reactions;
 CREATE POLICY discussion_reactions_delete ON public.discussion_reactions FOR DELETE TO authenticated USING (user_id = auth.uid());
 
 CREATE TABLE IF NOT EXISTS public.connection_profiles (
@@ -103,8 +120,11 @@ CREATE TABLE IF NOT EXISTS public.connection_profiles (
 );
 CREATE INDEX IF NOT EXISTS connection_profiles_discoverable_idx ON public.connection_profiles (discoverable) WHERE discoverable;
 ALTER TABLE public.connection_profiles ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS connection_profiles_own_read ON public.connection_profiles;
 CREATE POLICY connection_profiles_own_read ON public.connection_profiles FOR SELECT TO authenticated USING (user_id = auth.uid());
+DROP POLICY IF EXISTS connection_profiles_own_insert ON public.connection_profiles;
 CREATE POLICY connection_profiles_own_insert ON public.connection_profiles FOR INSERT TO authenticated WITH CHECK (user_id = auth.uid());
+DROP POLICY IF EXISTS connection_profiles_own_update ON public.connection_profiles;
 CREATE POLICY connection_profiles_own_update ON public.connection_profiles FOR UPDATE TO authenticated USING (user_id = auth.uid()) WITH CHECK (user_id = auth.uid());
 
 CREATE TABLE IF NOT EXISTS public.connection_requests (
@@ -124,6 +144,7 @@ CREATE INDEX IF NOT EXISTS connection_requests_recipient_idx ON public.connectio
 CREATE UNIQUE INDEX IF NOT EXISTS connection_requests_one_pending_pair_idx
   ON public.connection_requests (LEAST(sender_id, recipient_id), GREATEST(sender_id, recipient_id)) WHERE status = 'pending';
 ALTER TABLE public.connection_requests ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS connection_requests_participant_read ON public.connection_requests;
 CREATE POLICY connection_requests_participant_read ON public.connection_requests FOR SELECT TO authenticated
   USING (sender_id = auth.uid() OR recipient_id = auth.uid());
 REVOKE INSERT, UPDATE, DELETE ON public.connection_requests FROM anon, authenticated;
@@ -135,8 +156,11 @@ CREATE TABLE IF NOT EXISTS public.connection_blocks (
   PRIMARY KEY (blocker_id, blocked_id), CHECK (blocker_id <> blocked_id)
 );
 ALTER TABLE public.connection_blocks ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS connection_blocks_own_read ON public.connection_blocks;
 CREATE POLICY connection_blocks_own_read ON public.connection_blocks FOR SELECT TO authenticated USING (blocker_id = auth.uid());
+DROP POLICY IF EXISTS connection_blocks_own_insert ON public.connection_blocks;
 CREATE POLICY connection_blocks_own_insert ON public.connection_blocks FOR INSERT TO authenticated WITH CHECK (blocker_id = auth.uid());
+DROP POLICY IF EXISTS connection_blocks_own_delete ON public.connection_blocks;
 CREATE POLICY connection_blocks_own_delete ON public.connection_blocks FOR DELETE TO authenticated USING (blocker_id = auth.uid());
 
 CREATE TABLE IF NOT EXISTS public.connection_match_feedback (
@@ -147,6 +171,7 @@ CREATE TABLE IF NOT EXISTS public.connection_match_feedback (
   PRIMARY KEY (user_id, candidate_id), CHECK (user_id <> candidate_id)
 );
 ALTER TABLE public.connection_match_feedback ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS connection_match_feedback_own ON public.connection_match_feedback;
 CREATE POLICY connection_match_feedback_own ON public.connection_match_feedback FOR ALL TO authenticated USING (user_id = auth.uid()) WITH CHECK (user_id = auth.uid());
 
 CREATE TABLE IF NOT EXISTS public.connection_contacts (
@@ -158,6 +183,7 @@ CREATE TABLE IF NOT EXISTS public.connection_contacts (
   updated_at timestamptz NOT NULL DEFAULT now()
 );
 ALTER TABLE public.connection_contacts ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS connection_contacts_own_all ON public.connection_contacts;
 CREATE POLICY connection_contacts_own_all ON public.connection_contacts FOR ALL TO authenticated USING (user_id = auth.uid()) WITH CHECK (user_id = auth.uid());
 
 CREATE TABLE IF NOT EXISTS public.community_notifications (
@@ -171,7 +197,9 @@ CREATE TABLE IF NOT EXISTS public.community_notifications (
 );
 CREATE INDEX IF NOT EXISTS community_notifications_user_idx ON public.community_notifications (user_id, created_at DESC);
 ALTER TABLE public.community_notifications ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS community_notifications_read ON public.community_notifications;
 CREATE POLICY community_notifications_read ON public.community_notifications FOR SELECT TO authenticated USING (user_id = auth.uid());
+DROP POLICY IF EXISTS community_notifications_update ON public.community_notifications;
 CREATE POLICY community_notifications_update ON public.community_notifications FOR UPDATE TO authenticated USING (user_id = auth.uid()) WITH CHECK (user_id = auth.uid());
 REVOKE UPDATE ON public.community_notifications FROM authenticated;
 GRANT UPDATE (read_at) ON public.community_notifications TO authenticated;
@@ -188,6 +216,7 @@ BEGIN
   END IF;
   RETURN NEW;
 END $$;
+DROP TRIGGER IF EXISTS notify_connection_contact_share ON public.connection_contacts;
 CREATE TRIGGER notify_connection_contact_share
   AFTER INSERT OR UPDATE OF share_with_connections ON public.connection_contacts
   FOR EACH ROW EXECUTE FUNCTION public.notify_connection_contact_share();
@@ -202,10 +231,24 @@ CREATE TABLE IF NOT EXISTS public.community_reports (
   created_at timestamptz NOT NULL DEFAULT now()
 );
 ALTER TABLE public.community_reports ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS community_reports_submit ON public.community_reports;
 CREATE POLICY community_reports_submit ON public.community_reports FOR INSERT TO authenticated WITH CHECK (reporter_id = auth.uid());
-ALTER TABLE public.community_reports ADD CONSTRAINT community_reports_reason_length CHECK (char_length(reason) BETWEEN 5 AND 1000);
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint
+    WHERE conrelid = 'public.community_reports'::regclass
+      AND conname = 'community_reports_reason_length'
+  ) THEN
+    ALTER TABLE public.community_reports
+      ADD CONSTRAINT community_reports_reason_length
+      CHECK (char_length(reason) BETWEEN 5 AND 1000);
+  END IF;
+END $$;
+DROP POLICY IF EXISTS community_reports_read ON public.community_reports;
 CREATE POLICY community_reports_read ON public.community_reports FOR SELECT TO authenticated
   USING (reporter_id = auth.uid() OR public.get_user_role(auth.uid()) = 'admin'::public.user_role);
+DROP POLICY IF EXISTS community_reports_admin_update ON public.community_reports;
 CREATE POLICY community_reports_admin_update ON public.community_reports FOR UPDATE TO authenticated
   USING (public.get_user_role(auth.uid()) = 'admin'::public.user_role)
   WITH CHECK (public.get_user_role(auth.uid()) = 'admin'::public.user_role);
@@ -219,6 +262,7 @@ CREATE TABLE IF NOT EXISTS public.connection_match_settings (
   location_mode numeric NOT NULL DEFAULT 0.10
 );
 ALTER TABLE public.connection_match_settings ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS connection_match_settings_admin ON public.connection_match_settings;
 CREATE POLICY connection_match_settings_admin ON public.connection_match_settings FOR ALL TO authenticated
   USING (public.get_user_role(auth.uid()) = 'admin'::public.user_role)
   WITH CHECK (public.get_user_role(auth.uid()) = 'admin'::public.user_role);
@@ -365,3 +409,5 @@ REVOKE ALL ON FUNCTION public.admin_set_member_matching(uuid, boolean) FROM publ
 GRANT EXECUTE ON FUNCTION public.admin_set_member_matching(uuid, boolean) TO authenticated;
 
 -- 回滚：删除本迁移新增表与函数，并移除 discussion_posts.category；不影响既有帖子及评论。
+
+COMMIT;
