@@ -278,4 +278,3 @@ React 18 + TypeScript + Vite + Tailwind + shadcn/ui ｜ 后端 Supabase（Postgr
 | `AGENTS.md` | AI 开发协作约束与项目注意事项 |
 | `PROJECT_CONTEXT.md` | 当前代码对应的产品、架构与业务流概览 |
 | `PROJECT_PROGRESS.md` | 初始化结果、验证状态、问题与下一步 |
-
