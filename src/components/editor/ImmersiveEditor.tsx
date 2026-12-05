@@ -116,7 +116,13 @@ export default forwardRef<ImmersiveEditorApi, ImmersiveEditorProps>(function Imm
         const clipboard = event.clipboardData;
         // A rich selection may also carry a bitmap preview. Keep the editable structure.
         const html = clipboard?.getData('text/html') ?? '';
-        if (/<table\b|<div\b[^>]*\bdata-(?:ace-gallery-json|image-gallery)\s*=/i.test(html)) return false;
+        if (/<table\b/i.test(html) || /\bdata-(?:ace-gallery-json|image-gallery)\s*=/i.test(html)) return false;
+        if (html) {
+          const fragment = document.createElement('template');
+          fragment.innerHTML = html;
+          if (fragment.content.querySelector('.gallery') || fragment.content.querySelectorAll('img[src]').length > 1
+            || fragment.content.textContent?.trim()) return false;
+        }
         const items = clipboard?.items;
         if (!items) return false;
         const imageItem = Array.from(items).find((i) => i.type.startsWith('image/'));
