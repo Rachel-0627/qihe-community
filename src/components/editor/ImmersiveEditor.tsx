@@ -11,6 +11,7 @@ import { Color, FontFamily, FontSize, TextStyle } from '@tiptap/extension-text-s
 
 import { SlashCommand } from '@/lib/editorSlashCommand';
 import EditorImageExtension from '@/lib/editorImageExtension';
+import EditorImageGalleryExtension from '@/lib/editorImageGalleryExtension';
 import VideoExtension from '@/lib/videoExtension';
 import PromptBlockExtension from '@/lib/promptBlockExtension';
 import { ChapterHeading } from '@/components/editor/ChapterHeading';
@@ -60,6 +61,7 @@ export default forwardRef<ImmersiveEditorApi, ImmersiveEditorProps>(function Imm
       Color,
       Placeholder.configure({ placeholder }),
       EditorImageExtension,
+      EditorImageGalleryExtension,
       VideoExtension,
       PromptBlockExtension,
       SlashCommand.configure({
@@ -112,8 +114,9 @@ export default forwardRef<ImmersiveEditorApi, ImmersiveEditorProps>(function Imm
       },
       handlePaste: (view, event) => {
         const clipboard = event.clipboardData;
-        // Some sources also provide a screenshot of the selection. Prefer the editable table.
-        if (/<table\b/i.test(clipboard?.getData('text/html') ?? '')) return false;
+        // A rich selection may also carry a bitmap preview. Keep the editable structure.
+        const html = clipboard?.getData('text/html') ?? '';
+        if (/<table\b|<div\b[^>]*\bdata-(?:ace-gallery-json|image-gallery)\s*=/i.test(html)) return false;
         const items = clipboard?.items;
         if (!items) return false;
         const imageItem = Array.from(items).find((i) => i.type.startsWith('image/'));

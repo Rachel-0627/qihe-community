@@ -29,7 +29,7 @@ const RICH_HTML_CONFIG: Config = {
   ],
   ALLOWED_ATTR: [
     'alt', 'class', 'colspan', 'controls', 'data-align', 'data-ch', 'data-editor-image', 'data-prompt', 'height', 'href',
-    'id', 'loading', 'rel', 'rowspan', 'scope', 'src', 'start', 'style', 'target', 'title', 'type', 'width',
+    'data-columns', 'data-image-gallery', 'id', 'loading', 'rel', 'rowspan', 'scope', 'src', 'start', 'style', 'target', 'title', 'type', 'width',
   ],
   ALLOW_DATA_ATTR: false,
   ALLOWED_URI_REGEXP: /^(?:https?:\/\/|\/|#|\?|(?!(?:[a-z][a-z\d+.-]*):)[^:])[^\s]*$/i,
@@ -54,6 +54,10 @@ function sanitizeStyle(style: string): string {
 /** Attach the community rich-text policy to a DOMPurify instance for either browser or Node. */
 export function createRichHtmlSanitizer(purifier: DOMPurifyInstance): (html: string) => string {
   purifier.addHook('uponSanitizeAttribute', (node, data) => {
+    if (data.attrName === 'data-image-gallery' || data.attrName === 'data-columns') {
+      data.keepAttr = node.nodeName === 'DIV' && node.hasAttribute('data-image-gallery')
+        && (data.attrName === 'data-image-gallery' || /^[1-3]$/.test(data.attrValue));
+    }
     if (data.attrName === 'style') {
       const safeStyle = sanitizeStyle(data.attrValue);
       data.attrValue = safeStyle;

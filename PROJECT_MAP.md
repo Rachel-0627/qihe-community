@@ -168,6 +168,7 @@ React 18 + TypeScript + Vite + Tailwind + shadcn/ui ｜ 后端 Supabase（Postgr
 | `contentHeadings.ts` (60) | 给正文标题注入 id，供章节目录跳转；h1/h2/h3 都算 |
 | `chapters.ts` (88) | 章节永久编号：保存正文时盖 `data-ch`，供「免费试看章节」定位 |
 | `editorImageExtension.ts` (113) / `videoExtension.ts` (99) | TipTap 图片 / 视频扩展 |
+| `editorImageGalleryExtension.ts` | 识别飞书图库 HTML，保存图片组及列数，支持合并相邻图片和拆分图片组 |
 | `promptBlockExtension.ts` (80) | **提示词块**。存成 `<div data-prompt>`，前台由 `useCodeCopy` 加复制按钮。单独立节点而不用代码块，是为了以后能给提示词加「一键运行」时和真正的代码区分开。取消时要先把选区撑满整个块再 lift，否则只会提出光标所在那一段 |
 | `editorBlockCopy.ts` | 给编辑器里的代码和提示词块添加不入库的复制按钮 |
 | `blockCopyButton.ts` | 编辑与阅读共用的块复制按钮及剪贴板反馈 |

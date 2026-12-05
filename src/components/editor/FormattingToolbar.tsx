@@ -74,6 +74,9 @@ export default function FormattingToolbar({ editor, onImage, popupContainerId, d
       code: e.isActive('codeBlock'), prompt: e.isActive('promptBlock'),
       table: e.isActive('table'), canMerge: e.can().mergeCells(), canSplit: e.can().splitCell(),
       image: e.isActive('editorImage'),
+      gallery: e.isActive('imageGallery'),
+      galleryColumns: (e.getAttributes('imageGallery').columns as string) || '2',
+      canGroupImages: e.can().groupWithNextImage(),
       imageAlign: (e.getAttributes('editorImage').align as string) || '',
       imageWidth: (e.getAttributes('editorImage').width as string) || '',
       undo: e.can().undo(), redo: e.can().redo(),
@@ -209,8 +212,26 @@ export default function FormattingToolbar({ editor, onImage, popupContainerId, d
             </Choice>
           </Group>
         )}
+        {current.gallery && (
+          <Group label={t('图片组', 'Image gallery')}>
+            <Choice label={t('图片组列数', 'Gallery columns')} value={current.galleryColumns}
+              onChange={(columns) => focus().updateAttributes('imageGallery', { columns }).run()}>
+              <option value="1">{t('单列', 'One column')}</option>
+              <option value="2">{t('双列', 'Two columns')}</option>
+              <option value="3">{t('三列', 'Three columns')}</option>
+            </Choice>
+            <Tool title={t('拆分图片组', 'Split gallery')} onClick={() => focus().splitImageGallery().run()}>
+              {t('拆分图片组', 'Split gallery')}
+            </Tool>
+          </Group>
+        )}
         {current.image && (
           <Group label={t('图片', 'Image')}>
+            {current.canGroupImages && (
+              <Tool title={t('与下一张并排', 'Group with next image')} onClick={() => focus().groupWithNextImage().run()}>
+                {t('与下一张并排', 'Group with next image')}
+              </Tool>
+            )}
             <Choice label={t('图片对齐', 'Image alignment')} value={current.imageAlign} onChange={(align) => focus().updateAttributes('editorImage', { align }).run()}>
               <option value="left">{t('左对齐', 'Align left')}</option>
               <option value="center">{t('居中', 'Center')}</option>

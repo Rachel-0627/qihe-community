@@ -506,6 +506,25 @@
 .document-body img { max-width: 100%; height: auto; }
 .document-body img[role="button"] { cursor: zoom-in; }
 
+div[data-image-gallery] {
+  --gallery-columns: 2;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, max(12rem, calc((100% - (var(--gallery-columns) - 1) * 1rem) / var(--gallery-columns)))), 1fr));
+  align-items: start;
+  gap: 1rem;
+  margin-block: 1.5rem;
+}
+div[data-image-gallery][data-columns="1"] { --gallery-columns: 1; }
+div[data-image-gallery][data-columns="3"] { --gallery-columns: 3; }
+div[data-image-gallery] > figure[data-editor-image] {
+  justify-self: start;
+  min-width: 0;
+  margin: 0;
+}
+div[data-image-gallery] > figure[data-editor-image][data-align="center"] { justify-self: center; }
+div[data-image-gallery] > figure[data-editor-image][data-align="right"] { justify-self: end; }
+div[data-image-gallery] > figure[data-editor-image] img { margin: 0; }
+
 .document-table-scroll {
   max-width: 100%;
   overflow-x: auto;
