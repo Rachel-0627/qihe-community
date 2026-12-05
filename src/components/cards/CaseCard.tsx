@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Eye, Share2, Pin } from 'lucide-react';
 import { gsap } from 'gsap';
@@ -7,6 +7,8 @@ import { useI18n } from '@/contexts/I18nContext';
 import { totalCount, displayViews } from '@/lib/utils';
 import InteractionButton from './InteractionButton';
 import MediaFrame from './MediaFrame';
+import CaseVideoFrame from './CaseVideoFrame';
+import { getCaseVideo } from '@/lib/caseVideo';
 import ShareDialog from '@/components/common/ShareDialog';
 import type { CaseItem } from '@/types/types';
 
@@ -26,6 +28,8 @@ export default function CaseCard({ item, liked, favorited, onLike, onFavorite }:
   const [posterOpen, setPosterOpen] = useState(false);
   const title = lang === 'en' && item.title_en ? item.title_en : item.title;
   const summary = lang === 'en' && item.summary_en ? item.summary_en : item.summary;
+  const video = useMemo(() => getCaseVideo(item, lang), [item, lang]);
+  const href = `/cases/${item.id}`;
 
   const cardRef = useRef<HTMLElement>(null);
   const glossRef = useRef<HTMLDivElement>(null);
@@ -61,9 +65,13 @@ export default function CaseCard({ item, liked, favorited, onLike, onFavorite }:
           {lang === 'en' ? 'PINNED' : '置顶'}
         </div>
       )}
-      <Link to={`/cases/${item.id}`} className="block shrink-0">
-        <MediaFrame src={item.cover_url} alt={title} />
-      </Link>
+      {video ? (
+        <CaseVideoFrame key={video} src={video} cover={item.cover_url} title={title} href={href} />
+      ) : (
+        <Link to={href} className="block shrink-0">
+          <MediaFrame src={item.cover_url} alt={title} />
+        </Link>
+      )}
 
       <div className="flex h-32 shrink-0 flex-col p-5">
         <Link to={`/cases/${item.id}`} className="block">

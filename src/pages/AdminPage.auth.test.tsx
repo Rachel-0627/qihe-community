@@ -20,7 +20,7 @@ vi.mock('@/contexts/I18nContext', () => ({ useI18n: () => ({ t: (zh: string) => 
 vi.mock('@/components/admin/AdminAccounts', () => ({ default: () => null }));
 vi.mock('@/components/admin/AdminAssistant', () => ({ default: () => null }));
 vi.mock('@/components/admin/AdminBenefits', () => ({ default: () => null }));
-vi.mock('@/components/admin/AdminContentHub', () => ({ default: () => null }));
+vi.mock('@/components/admin/AdminContentHub', () => ({ default: () => <input aria-label="正文测试" /> }));
 vi.mock('@/components/admin/AdminCopywriting', () => ({ default: () => null }));
 vi.mock('@/components/admin/AdminOverview', () => ({ default: () => null }));
 vi.mock('@/components/admin/AdminSubmissions', () => ({ default: () => null }));
@@ -31,16 +31,18 @@ function CurrentPath() {
   return <span data-testid="current-path">{useLocation().pathname}</span>;
 }
 
-function renderAdmin() {
-  return render(
-    <MemoryRouter initialEntries={['/admin']}>
+function renderAdmin(path = '/admin') {
+  const page = () => (
+    <MemoryRouter initialEntries={[path]}>
       <CurrentPath />
       <Routes>
         <Route path="/admin" element={<AdminPage />} />
         <Route path="/login" element={<p>login-page</p>} />
       </Routes>
-    </MemoryRouter>,
+    </MemoryRouter>
   );
+  const view = render(page());
+  return { ...view, refresh: () => view.rerender(page()) };
 }
 
 describe('AdminPage profile access states', () => {
@@ -93,5 +95,16 @@ describe('AdminPage profile access states', () => {
     renderAdmin();
     expect(screen.getByText('管理控制台')).toBeTruthy();
     expect(screen.getByText('工作台')).toBeTruthy();
+  });
+
+  it('keeps the current content view and its input mounted during a profile refresh', () => {
+    mocks.auth.profile = { role: 'admin' };
+    const view = renderAdmin('/admin?tab=content&section=projects&editing=new');
+    const input = screen.getByRole('textbox', { name: '正文测试' });
+    fireEvent.change(input, { target: { value: '未保存的文字' } });
+    mocks.auth.profileLoading = true;
+    view.refresh();
+    expect(screen.getByRole('textbox', { name: '正文测试' })).toBe(input);
+    expect((input as HTMLInputElement).value).toBe('未保存的文字');
   });
 });

@@ -24,7 +24,7 @@ const SAFE_STYLE_VALUES: Record<string, RegExp> = {
 const RICH_HTML_CONFIG: Config = {
   ALLOWED_TAGS: [
     'a', 'b', 'blockquote', 'br', 'caption', 'code', 'col', 'colgroup', 'del', 'div', 'em', 'figcaption', 'figure',
-    'h1', 'h2', 'h3', 'hr', 'i', 'img', 'li', 'mark', 'ol', 'p', 'pre', 's', 'source', 'span', 'strong', 'table',
+    'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'hr', 'i', 'img', 'li', 'mark', 'ol', 'p', 'pre', 's', 'source', 'span', 'strong', 'table',
     'tbody', 'td', 'tfoot', 'th', 'thead', 'tr', 'u', 'ul', 'video',
   ],
   ALLOWED_ATTR: [

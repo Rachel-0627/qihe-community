@@ -12,11 +12,11 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { totalCount } from '@/lib/utils';
 import { injectHeadingIds } from '@/lib/contentHeadings';
 import { sanitizeRichHtml } from '@/lib/sanitizeRichHtml';
-import ChapterToc from '@/components/common/ChapterToc';
+import DocumentReadingLayout from '@/components/common/DocumentReadingLayout';
 import CommentsSection from '@/components/common/CommentsSection';
 import ShareDialog, { ShareButton } from '@/components/common/ShareDialog';
 import type { CaseItem } from '@/types/types';
-import { useCodeCopy } from '@/hooks/useCodeCopy';
+import DocumentBody from '@/components/common/DocumentBody';
 
 export default function CaseDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -80,13 +80,6 @@ export default function CaseDetailPage() {
     [rawContent],
   );
 
-  // 正文里的代码块加复制按钮。内容是注入的 HTML，拿不到 React 节点，
-  // 只能等渲染完再操作 DOM；必须放在 processedContent 声明之后
-  useCodeCopy('#case-content', {
-    copy: t('复制', 'Copy'),
-    copied: t('已复制', 'Copied'),
-    failed: t('复制失败', 'Copy failed'),
-  }, processedContent);
 
   if (loading) {
     return (
@@ -108,7 +101,7 @@ export default function CaseDetailPage() {
   }
 
   return (
-    <article className="mx-auto max-w-3xl px-4 py-10 md:px-8 md:py-16">
+    <DocumentReadingLayout headings={headings} contentId="case-content">
       {/* 浏览器标签页与收藏夹显示案例名，而不是千篇一律的站点名。
           注意：这是在浏览器里改的，抓取分享卡片的爬虫看不到。 */}
       <PageMeta title={`${title} · ${lang === 'en' ? brandNameEn : brandName}`} description={summary} />
@@ -157,18 +150,8 @@ export default function CaseDetailPage() {
         </div>
       )}
 
-      {/* Document-style content */}
-      <div className="relative mt-10">
-        <div className="flex gap-12">
-          <div className="min-w-0 flex-1">
-            <div
-              id="case-content"
-              className="project-content"
-              dangerouslySetInnerHTML={{ __html: processedContent }}
-            />
-          </div>
-          <ChapterToc headings={headings} contentSelector="#case-content" className="w-56 shrink-0" />
-        </div>
+      <div className="mt-10">
+        <DocumentBody id="case-content" html={processedContent} />
       </div>
 
       <CommentsSection />
@@ -179,6 +162,6 @@ export default function CaseDetailPage() {
         title={title}
         shareUrl={`${typeof window !== 'undefined' ? window.location.origin : ''}/cases/${item.id}`}
       />
-    </article>
+    </DocumentReadingLayout>
   );
 }

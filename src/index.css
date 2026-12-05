@@ -314,6 +314,24 @@
 .immersive-prose .ProseMirror:focus { outline: none; }
 .immersive-prose .ProseMirror { min-height: 40vh; }
 
+.immersive-prose .tableWrapper {
+  max-width: 100%;
+  overflow-x: auto;
+}
+.immersive-prose .tableWrapper > table {
+  width: 100%;
+  margin: 0;
+  border-collapse: collapse;
+}
+.immersive-prose .tableWrapper :is(th, td) {
+  min-width: 5rem;
+  border: 1px solid hsl(var(--border));
+  padding: 0.5rem 0.75rem;
+  vertical-align: top;
+}
+.immersive-prose .tableWrapper th { background: hsl(var(--muted)); }
+.immersive-prose .tableWrapper .selectedCell { background: hsl(var(--accent) / 0.12); }
+
 /* ============ 前台项目/案例正文排版 ============ */
 .project-content {
   color: hsl(var(--foreground));
@@ -472,43 +490,70 @@
   100% { transform: translateX(100%); }
 }
 
-/* 正文代码块右上角的复制按钮（由 useCodeCopy 动态插入）。
-   默认半透明，悬停或聚焦时才实体化，避免长期压在代码上方干扰阅读；
-   触屏设备没有 hover，所以始终可见。 */
-.code-copy-btn {
-  position: absolute;
-  top: 8px;
-  right: 8px;
-  z-index: 1;
-  padding: 3px 10px;
-  font-size: 12px;
-  line-height: 1.6;
-  font-family: var(--font-mono);
-  color: hsl(var(--muted-foreground));
-  background: hsl(var(--background) / 0.85);
+/* 文档阅读区 */
+.document-body { overflow-wrap: anywhere; }
+.document-body :is(h1, h2, h3, h4, h5, h6) { scroll-margin-top: 8.5rem; }
+.document-body :is(h1, h4, h5, h6) {
+  font-family: var(--font-display);
+  font-weight: 600;
+  line-height: 1.35;
+  margin: 1.5em 0 0.45em;
+}
+.document-body h1 { font-size: 1.875rem; }
+.document-body h4 { font-size: 1.125rem; }
+.document-body h5 { font-size: 1rem; }
+.document-body h6 { font-size: 0.9375rem; color: hsl(var(--muted-foreground)); }
+.document-body img { max-width: 100%; height: auto; }
+.document-body img[role="button"] { cursor: zoom-in; }
+
+.document-table-scroll {
+  max-width: 100%;
+  overflow-x: auto;
+  margin: 1.25rem 0;
+}
+.document-table-scroll > table { width: 100%; border-collapse: collapse; }
+.document-table-scroll :is(th, td) {
+  min-width: 6rem;
   border: 1px solid hsl(var(--border));
-  border-radius: 6px;
-  cursor: pointer;
-  opacity: 0;
-  transition: opacity 0.18s ease, color 0.18s ease, border-color 0.18s ease;
+  padding: 0.5rem 0.75rem;
+  text-align: start;
+  vertical-align: top;
 }
-pre:hover > .code-copy-btn,
-[data-prompt]:hover > .code-copy-btn,
-.code-copy-btn:focus-visible {
-  opacity: 1;
+.document-table-scroll th { background: hsl(var(--muted)); }
+.document-table-scroll :is(th, td) > p:first-child { margin-top: 0; }
+.document-table-scroll :is(th, td) > p:last-child { margin-bottom: 0; }
+
+.document-block-frame {
+  max-width: 100%;
+  margin: 1.25rem 0;
 }
-.code-copy-btn:hover {
+.document-block-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.35rem;
+  margin-bottom: 0.35rem;
+}
+.document-block-toolbar button {
+  padding: 0.25rem 0.55rem;
+  border: 1px solid hsl(var(--border));
+  border-radius: 4px;
+  background: hsl(var(--card));
+  font-size: 0.75rem;
+  line-height: 1.25;
+  color: hsl(var(--muted-foreground));
+}
+.document-block-toolbar button:hover,
+.document-block-toolbar button[aria-pressed="true"] {
+  background: hsl(var(--accent) / 0.12);
   color: hsl(var(--foreground));
-  border-color: hsl(var(--primary) / 0.5);
 }
-.code-copy-btn.is-copied {
-  color: hsl(var(--primary));
-  border-color: hsl(var(--primary) / 0.6);
-  opacity: 1;
-}
-@media (hover: none) {
-  .code-copy-btn { opacity: 1; }
-}
+.document-body .document-block-frame > :is(pre, [data-prompt]) { margin: 0; }
+.immersive-prose .editor-block-toolbar { margin-top: 1.25rem; }
+.immersive-prose .editor-block-toolbar + :is(pre, [data-prompt]) { margin-top: 0; }
+.document-body .document-block-wrap { white-space: pre-wrap; overflow-wrap: anywhere; }
+.document-body .document-block-no-wrap { white-space: pre; overflow-x: auto; }
+.document-body .document-block-no-wrap > p { white-space: inherit; }
 
 /* 提示词块：读者要能一眼认出"这段是可以拿走直接用的"。
    刻意不做成代码块那种等宽深色——提示词多是中文长句，
@@ -541,3 +586,27 @@ pre:hover > .code-copy-btn,
 .prompt-block > p + p {
   margin-top: 0.6rem;
 }
+
+/* Normal and full-screen views share a single mounted editor. */
+.submission-writing-dialog:not([open]) { display: contents; }
+.submission-writing-dialog[open] {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: none;
+  height: 100dvh;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  background: hsl(var(--background));
+  color: hsl(var(--foreground));
+}
+body:has(.submission-writing-dialog[open]) { overflow: hidden; }
+.submission-writing-content .tiptap { min-height: 60dvh; }
+.submission-writing-content :is(h1, h2, h3, h4, h5, h6) { scroll-margin-top: 1.25rem; }
+
+.formatting-toolbar { top: 5rem; }
+.submission-writing-content .formatting-toolbar { top: 0; }

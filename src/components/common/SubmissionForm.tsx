@@ -1,14 +1,20 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Navigate, useNavigate, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
+import { Loader2, Upload } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { useI18n } from '@/contexts/I18nContext';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import ImmersiveEditor from '@/components/editor/ImmersiveEditor';
+import SubmissionWritingWorkspace from '@/components/common/SubmissionWritingWorkspace';
 import SubmitTabs from '@/components/common/SubmitTabs';
 import FileUploadField from '@/components/common/FileUploadField';
+import { importDocx, importMarkdown } from '@/lib/documentImport';
+import { marked } from 'marked';
+import { sanitizeRichHtml } from '@/lib/sanitizeRichHtml';
+import { useCodeCopy } from '@/hooks/useCodeCopy';
 import {
   createSubmission, fetchSubmission, updateSubmission,
   findPendingEditFor, fetchPublishedForEdit,
@@ -79,6 +85,18 @@ export default function SubmissionForm({
 
   const [values, setValues] = useState<SubmissionFormValues>(empty);
   const [submitting, setSubmitting] = useState(false);
+  const [importing, setImporting] = useState(false);
+  const [importPreview, setImportPreview] = useState(false);
+  const importInputRef = useRef<HTMLInputElement>(null);
+  const importPreviewRef = useRef<HTMLDivElement>(null);
+  useCodeCopy(importPreviewRef, {
+    copy: t('复制', 'Copy'),
+    copied: t('已复制', 'Copied'),
+    failed: t('复制失败', 'Copy failed'),
+    wrap: t('自动换行', 'Wrap lines'),
+  }, importPreview ? values.content : null);
+  const importHintId = useId();
+  const workspaceId = useId();
   const submittingRef = useRef(false);
   /** 扫出的疑似密钥；非空时弹确认框 */
   const [secretHits, setSecretHits] = useState<SecretHit[]>([]);
@@ -91,10 +109,15 @@ export default function SubmissionForm({
   useEffect(() => {
     // 申请修改时不恢复草稿：内容应该来自线上那条
     const local = targetId ? null : loadDraft<SubmissionFormValues>(draftKey);
-    if (local) setValues({ ...empty, ...local });
+    if (local) {
+      setValues({ ...empty, ...local });
+      if (/<(?:table|pre)\b/i.test(local.content || '')) setImportPreview(true);
+    }
 
-    const fill = (p: Record<string, string>) =>
+    const fill = (p: Record<string, string>) => {
       setValues((prev) => ({ ...prev, ...p, cover_url: p.cover_url ?? '' }));
+      if (/<(?:table|pre)\b/i.test(p.content || '')) setImportPreview(true);
+    };
 
     // 改一条已有的投稿：直接读那条记录
     if (resubmitId) {
@@ -162,6 +185,34 @@ export default function SubmissionForm({
     saveDraft(draftKey, values);
     toast.success(t('草稿已保存到本机浏览器', 'Draft saved in this browser'));
   }, [draftKey, values, t]);
+
+  const handleImport = useCallback(async (selected: File[]) => {
+    const documentFile = selected.find((file) => /\.(md|markdown|docx)$/i.test(file.name));
+    if (!documentFile) {
+      toast.error(t('请选择 Markdown 或 Word 文档', 'Choose a Markdown or Word document'));
+      return;
+    }
+    if (values.content.trim() && !window.confirm(t('导入会替换当前正文，确定继续吗？', 'Importing replaces the current body. Continue?'))) return;
+    setImporting(true);
+    try {
+      const result = /\.docx$/i.test(documentFile.name)
+        ? await importDocx(documentFile, `${folder}/content`)
+        : await importMarkdown(documentFile, `${folder}/content`, selected.filter((file) => file.type.startsWith('image/')));
+      if (result.missingImages.length || result.failedUploads.length) {
+        toast.error(t('图片未全部导入，请连同图片重新选择文件', 'Some images were not imported. Select the document and images again'));
+        return;
+      }
+      const html = result.isMarkdown ? String(await marked.parse(result.content)) : result.content;
+      if (!html.trim()) throw new Error(t('文档没有可导入的正文', 'The document has no importable content'));
+      patch({ content: sanitizeRichHtml(html) });
+      setImportPreview(true);
+      toast.success(t('文档已导入，请检查标题层级和排版后再发布', 'Document imported. Review headings and layout before publishing'));
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : t('导入失败', 'Import failed'));
+    } finally {
+      setImporting(false);
+    }
+  }, [folder, patch, t, values.content]);
 
   /** 真正提交。密钥确认通过后也走这里 */
   const doSubmit = useCallback(async () => {
@@ -269,14 +320,57 @@ export default function SubmissionForm({
         {renderExtra?.(values, patch)}
 
         <div className="flex flex-col gap-2">
-          <span className="text-sm font-medium">{t('正文', 'Content')} *</span>
-          <div className="rounded-md border border-border">
-            <ImmersiveEditor
-              value={values.content}
-              onChange={(html) => patch({ content: html })}
-              placeholder={t('展开讲讲：做了什么、怎么做的、效果如何', 'Tell the story: what, how, and the outcome')}
-              uploadFolder={`${folder}/content`}
-            />
+          <span className="flex min-h-8 items-center text-sm font-medium">{t('正文', 'Content')} *</span>
+          <input ref={importInputRef} hidden type="file" multiple accept=".md,.markdown,.docx,image/*"
+            onChange={(event) => {
+              const files = Array.from(event.target.files ?? []);
+              event.target.value = '';
+              if (files.length) void handleImport(files);
+            }} />
+          <div className="flex items-start gap-2">
+            <div className="min-w-0 flex-1">
+              <SubmissionWritingWorkspace id={workspaceId} title={values.title} html={values.content} onSaveDraft={handleSaveDraft}>
+                {importPreview ? (
+                  <div className="rounded-md border border-border p-5">
+                    <div className="mb-4 flex items-center justify-between gap-3 border-b border-border pb-3">
+                      <span className="text-sm text-muted-foreground">{t('导入预览：保留原始表格与标题结构', 'Import preview: original tables and headings retained')}</span>
+                      <Button type="button" variant="outline" onClick={() => {
+                        if (window.confirm(t('进入编辑器可能改变复杂表格或特殊排版，确定继续吗？', 'The editor may change complex tables or formatting. Continue?'))) setImportPreview(false);
+                      }}>{t('编辑正文', 'Edit body')}</Button>
+                    </div>
+                    <div ref={importPreviewRef} className="prose document-body max-w-none overflow-x-auto whitespace-pre-wrap break-words" dangerouslySetInnerHTML={{ __html: sanitizeRichHtml(values.content) }} />
+                  </div>
+                ) : (
+                  <div className="rounded-md border border-border">
+                    <ImmersiveEditor
+                      value={values.content}
+                      onChange={(html) => patch({ content: html })}
+                      placeholder={t('展开讲讲：做了什么、怎么做的、效果如何', 'Tell the story: what, how, and the outcome')}
+                      uploadFolder={`${folder}/content`}
+                      popupContainerId={workspaceId}
+                    />
+                  </div>
+                )}
+              </SubmissionWritingWorkspace>
+            </div>
+            <div className="flex w-24 shrink-0 flex-col items-end gap-2 sm:w-40">
+              <Button
+                type="button"
+                variant="outline"
+                size="icon"
+                className="h-10 w-10 shrink-0"
+                disabled={importing || submitting}
+                onClick={() => importInputRef.current?.click()}
+                aria-label={importing ? t('正在解析正文', 'Importing body') : t('从本地文件导入正文', 'Import body from file')}
+                aria-describedby={importHintId}
+                title={t('从本地文件导入正文', 'Import body from file')}
+              >
+                {importing ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />}
+              </Button>
+              <span id={importHintId} className="w-full break-words text-left text-xs text-muted-foreground">
+                {t('上传文件支持 Markdown 和 Word。Markdown 引用的本地图片请一并选择。', 'You can upload Markdown and Word files. Select any local images referenced by your Markdown file.')}
+              </span>
+            </div>
           </div>
         </div>
 

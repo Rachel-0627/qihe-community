@@ -52,14 +52,16 @@ export function useLocalDraft<T>(
   key: DraftKey,
   value: T,
   setValue: (v: T) => void,
-  enabled: boolean
+  enabled: boolean,
+  { restore = true, flushOnLeave = false }: { restore?: boolean; flushOnLeave?: boolean } = {},
 ) {
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const promptedRef = useRef(false);
+  const clearedRef = useRef(false);
 
   // 弹窗打开时检测并提示恢复
   useEffect(() => {
-    if (!enabled || promptedRef.current) return;
+    if (!enabled || !restore || promptedRef.current) return;
     const draft = loadDraft<T>(key);
     if (!draft) return;
     promptedRef.current = true;
@@ -90,7 +92,7 @@ export function useLocalDraft<T>(
       });
     }, 300);
     return () => clearTimeout(tId);
-  }, [enabled, key, value, setValue]);
+  }, [enabled, key, value, setValue, restore]);
 
   // 弹窗关闭或 key 变化时重置提示标记
   useEffect(() => {
@@ -100,16 +102,27 @@ export function useLocalDraft<T>(
   // 变化后 2 秒自动暂存
   useEffect(() => {
     if (!enabled) return;
+    clearedRef.current = false;
     if (timerRef.current) clearTimeout(timerRef.current);
-    timerRef.current = setTimeout(() => {
-      saveDraft(key, value);
-    }, 2000);
+    const flush = () => { if (!clearedRef.current) saveDraft(key, value); };
+    const onVisibilityChange = () => { if (document.visibilityState === 'hidden') flush(); };
+    timerRef.current = setTimeout(flush, 2000);
+    if (flushOnLeave) {
+      document.addEventListener('visibilitychange', onVisibilityChange);
+      window.addEventListener('pagehide', flush);
+    }
     return () => {
       if (timerRef.current) clearTimeout(timerRef.current);
+      if (flushOnLeave) {
+        document.removeEventListener('visibilitychange', onVisibilityChange);
+        window.removeEventListener('pagehide', flush);
+      }
     };
-  }, [enabled, key, value]);
+  }, [enabled, key, value, flushOnLeave]);
 
   const clearDraft = useCallback(() => {
+    clearedRef.current = true;
+    if (timerRef.current) clearTimeout(timerRef.current);
     removeDraft(key);
     promptedRef.current = false;
   }, [key]);

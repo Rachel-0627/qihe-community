@@ -144,9 +144,27 @@ export async function importMarkdown(file: File, folder: string, sidecarFiles: F
 export async function importDocx(file: File, folder: string): Promise<ImportResult> {
   const arrayBuffer = await file.arrayBuffer();
   const result = await mammoth.convertToHtml({ arrayBuffer });
-  if (!folder) return { content: result.value, isMarkdown: false, missingImages: [], failedUploads: [], uploadedImages: 0 };
-  const { text, missing, failed, uploaded } = await replaceImageSources(result.value, folder, []);
+  const html = restoreUnstyledDocxHeadings(result.value);
+  if (!folder) return { content: html, isMarkdown: false, missingImages: [], failedUploads: [], uploadedImages: 0 };
+  const { text, missing, failed, uploaded } = await replaceImageSources(html, folder, []);
   return { content: text, isMarkdown: false, missingImages: missing, failedUploads: failed, uploadedImages: uploaded };
+}
+
+/** Some Word files use bold normal paragraphs instead of heading styles. Recover only unambiguous title patterns. */
+export function restoreUnstyledDocxHeadings(html: string): string {
+  if (/<h[1-6]\b/i.test(html) || typeof DOMParser === 'undefined') return html;
+  const doc = new DOMParser().parseFromString(html, 'text/html');
+  const paragraphs = [...doc.body.children].filter((el) => el.tagName === 'P');
+  for (const [index, paragraph] of paragraphs.entries()) {
+    if (paragraph.children.length !== 1 || paragraph.firstElementChild?.tagName !== 'STRONG') continue;
+    const label = paragraph.textContent?.trim() || '';
+    const level = index === 0 ? 1 : /^[一二三四五六七八九十]+[、.．]\s*\S/.test(label) ? 2 : 0;
+    if (!level) continue;
+    const heading = doc.createElement(`h${level}`);
+    heading.innerHTML = paragraph.innerHTML;
+    paragraph.replaceWith(heading);
+  }
+  return doc.body.innerHTML;
 }
 
 /** 把 pdf.js 取出的图片对象画到 canvas 并转成 Blob */

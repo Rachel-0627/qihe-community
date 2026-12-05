@@ -557,6 +557,22 @@ export async function deleteCase(id: string): Promise<void> {
   if (error) throw error;
 }
 
+export type BulkCasePatch = Partial<Pick<CaseItem, 'category_id' | 'is_pinned' | 'show_on_home'>>;
+
+export async function deleteCases(ids: string[]): Promise<string[]> {
+  if (!ids.length) return [];
+  const { data, error } = await supabase.from('cases').delete().in('id', ids).select('id');
+  if (error) throw error;
+  return (data ?? []).map(({ id }) => id);
+}
+
+export async function bulkUpdateCases(ids: string[], patch: BulkCasePatch): Promise<string[]> {
+  if (!ids.length || !Object.keys(patch).length) return [];
+  const { data, error } = await supabase.from('cases').update(patch).in('id', ids).select('id');
+  if (error) throw error;
+  return (data ?? []).map(({ id }) => id);
+}
+
 // ============ Projects ============
 
 // 项目列表/详情可公开读取的列。

@@ -95,4 +95,32 @@ describe('AuthProvider profile loading', () => {
     expect(await screen.findByText('admin')).toBeTruthy();
     expect(screen.getByText('profile-ready')).toBeTruthy();
   });
+
+  it('keeps the same profile ready on focus sign-in and token refresh', async () => {
+    mocks.maybeSingle.mockResolvedValue({ data: adminProfile, error: null });
+    render(<AuthProvider><AuthState /></AuthProvider>);
+    await screen.findByText('admin');
+    const notify = mocks.onAuthStateChange.mock.calls[0][0];
+    await act(async () => {
+      notify('SIGNED_IN', { user: { ...user } });
+      notify('TOKEN_REFRESHED', { user: { ...user } });
+    });
+    expect(screen.getByText('profile-ready')).toBeTruthy();
+    expect(screen.getByText('admin')).toBeTruthy();
+    expect(mocks.maybeSingle).toHaveBeenCalledTimes(1);
+  });
+
+  it('ignores a previous administrator profile request after the account changes', async () => {
+    const previous = deferred<{ data: typeof adminProfile; error: null }>();
+    mocks.maybeSingle.mockReturnValueOnce(previous.promise)
+      .mockResolvedValueOnce({ data: { id: 'member-2', role: 'user' }, error: null });
+    render(<AuthProvider><AuthState /></AuthProvider>);
+    await waitFor(() => expect(mocks.maybeSingle).toHaveBeenCalledTimes(1));
+    const notify = mocks.onAuthStateChange.mock.calls[0][0];
+    await act(async () => notify('SIGNED_IN', { user: { id: 'member-2' } }));
+    await screen.findByText('user');
+    await act(async () => previous.resolve({ data: adminProfile, error: null }));
+    expect(screen.getByText('user')).toBeTruthy();
+    expect(screen.queryByText('admin')).toBeNull();
+  });
 });

@@ -51,7 +51,7 @@ export default Node.create<EditorImageOptions>({
             alt: img?.getAttribute('alt') || '',
             caption: caption?.textContent || '',
             align: (el as HTMLElement).getAttribute('data-align') || 'center',
-            width: img?.getAttribute('width') || '100%',
+            width: (el as HTMLElement).style.width || img?.getAttribute('width') || '100%',
           };
         },
       },

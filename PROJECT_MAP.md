@@ -71,7 +71,7 @@ React 18 + TypeScript + Vite + Tailwind + shadcn/ui ｜ 后端 Supabase（Postgr
 | 文件 | 职责 |
 |---|---|
 | `SubmitTabs.tsx` (50) | 投稿类型切换条 + 各类型的标签/路径映射，三处共用 |
-| `SubmissionForm.tsx` (300) ⚠️ | **投稿表单公共外壳**:登录判断、本地草稿、公共字段、提交与重投。**只有案例和项目两个投稿页复用它——帖子投稿页是另写的一套**,改投稿逻辑时两边都要动,只改这里会漏掉帖子。`?resubmit=` 改已有投稿,`?target=` 申请修改已发布内容(预填读正式表;读不到就拦住不让提交,空表单一交会把线上内容清空)。草稿按场景分 key,申请修改时不恢复草稿。提交前用 `secretScan` 查一遍密钥,**只提醒不拦截**(误判时不能让人发不出去)|
+| `SubmissionForm.tsx` (300) ⚠️ | **投稿表单公共外壳（案例与项目支持 Markdown/Word 正文导入）**:登录判断、本地草稿、公共字段、提交与重投。**只有案例和项目两个投稿页复用它——帖子投稿页是另写的一套**,改投稿逻辑时两边都要动,只改这里会漏掉帖子。`?resubmit=` 改已有投稿,`?target=` 申请修改已发布内容(预填读正式表;读不到就拦住不让提交,空表单一交会把线上内容清空)。草稿按场景分 key,申请修改时不恢复草稿。提交前用 `secretScan` 查一遍密钥,**只提醒不拦截**(误判时不能让人发不出去)|
 | `profile/MySubmissions.tsx` (210) | 个人中心「我的投稿」。两个页签:**投稿记录**和**草稿箱**——草稿不是「在排队等审核」的东西,混在一起会让人误会。待审和已退回都能改(待审改的是同一条记录,管理员永远审最后一版);已发布的可「申请修改」;**撤回=收进草稿箱不是删除** |
 | `BrandMark.tsx` (75) | **品牌标识 SVG**。与 `public/favicon.svg` 同源，改动需两边同步 |
 | `PageMeta.tsx` (22) | 逐页设置标题等元信息 |
@@ -81,7 +81,11 @@ React 18 + TypeScript + Vite + Tailwind + shadcn/ui ｜ 后端 Supabase（Postgr
 | `AIAssistant.tsx` (226) ⚠️ | 前台 AI 助手浮窗 |
 | `CommentsSection.tsx` (46) | 评论区 |
 | `ShareDialog.tsx` (81) | 分享弹窗 |
-| `ChapterToc.tsx` (100) | 长文章的章节目录；付费内容里没解锁的章节显示成锁、不可点 |
+| `ChapterToc.tsx` | 案例与项目的可收起正文目录，随滚动高亮并标记锁定章节 |
+| `DocumentReadingLayout.tsx` | 案例和项目共用的单目录阅读布局 |
+| `SubmissionWritingWorkspace.tsx` | 案例和项目投稿表单的全屏正文编辑入口 |
+| `AdminWritingDialog.tsx` | 后台新增和编辑案例、项目默认进入的全屏工作区，含目录、内容设置和保存工具栏 |
+| `DocumentBody.tsx` | 渲染已清洗的正文，提供表格横向滚动、图片放大和代码块操作 |
 | `AnimatedDialog.tsx` (86) | 带动效的弹窗容器 |
 | `ShimmerEmptyState.tsx` (56) | 空状态占位 |
 | `FileUploadField.tsx` (111) | 文件上传表单项 |
@@ -94,6 +98,7 @@ React 18 + TypeScript + Vite + Tailwind + shadcn/ui ｜ 后端 Supabase（Postgr
 |---|---|
 | `CaseCard.tsx` (116) / `ProjectCard.tsx` (153) / `EventCard.tsx` (106) | 三类内容的列表卡片 |
 | `MediaFrame.tsx` (47) | 卡片里的图片/视频容器 |
+| `CaseVideoFrame.tsx` | 首页与案例列表的视频封面、首帧预览与点按播放 |
 | `InteractionButton.tsx` (88) | 点赞/收藏等交互按钮 |
 
 ## 七、编辑器 `src/components/editor/`
@@ -102,7 +107,8 @@ React 18 + TypeScript + Vite + Tailwind + shadcn/ui ｜ 后端 Supabase（Postgr
 
 | 文件 | 职责 |
 |---|---|
-| `ImmersiveEditor.tsx` (212) ⚠️ | 编辑器主体。标题级别含 h1（库里有整篇用 h1 分章的文章） |
+| `ImmersiveEditor.tsx` (212) ⚠️ | 编辑器主体，支持 h1–h6 以及粘贴、编辑带合并单元格的正文表格 |
+| `FormattingToolbar.tsx` | 共用正文编辑器顶部工具栏，包含字体、标题、段落、插入和随选区显示的表格、图片操作 |
 | `ChapterHeading.ts` (30) | 让标题保住 `data-ch` 属性。ProseMirror 只保留声明过的属性，不声明会被丢掉 |
 | `EditorToolbar.tsx` (107) | 顶部工具栏 |
 | `BubbleMenu.tsx` (173) | 选中文字时浮出的气泡菜单。含「设为提示词」按钮（选中即见，比斜杠命令好找），可再点取消 |
@@ -124,8 +130,8 @@ React 18 + TypeScript + Vite + Tailwind + shadcn/ui ｜ 后端 Supabase（Postgr
 
 | 文件 | 职责 |
 |---|---|
-| `AdminContentHub.tsx` (129) | 内容管理总入口，分发到下面各模块 |
-| `AdminCases.tsx` (365) ⚠️ / `AdminCaseFilters.tsx` (120) | 案例管理 / 案例筛选维度管理 |
+| `AdminContentHub.tsx` (129) | 内容管理总入口，分发到下面各模块 板块和编辑目标保留在网址中。 |
+| `AdminCases.tsx` (365) ⚠️ / `AdminCaseFilters.tsx` (120) | 案例管理 / 案例筛选维度管理；支持批量修改分类、置顶、首页展示与确认删除 |
 | `AdminProjects.tsx` (398) ⚠️ / `AdminProjectFilters.tsx` (152) | 项目管理 / 项目筛选维度管理 |
 | `PreviewChapterPicker.tsx` (72) | 付费项目的「免费试看章节」勾选框，读编辑器里的实时正文 |
 | `AdminEvents.tsx` | 活动管理、报名问题配置、报名名单实时查看与导出 / `AdminEventFilters.tsx` 管理活动筛选维度 |
@@ -158,11 +164,13 @@ React 18 + TypeScript + Vite + Tailwind + shadcn/ui ｜ 后端 Supabase（Postgr
 | `api.ts` | 所有 Supabase 数据读写集中在这里；活动报名 RPC、微信 OAuth、报名名单读取也在此处 |
 | `documentImport.ts` (507) ⚠️ | 导入 Word/PDF/Excel 转正文（用到 pdfjs、xlsx） |
 | `sse.ts` (108) | SSE 流式响应处理，用于 AI 对话逐字输出 |
-| `useLocalDraft.ts` (118) | 草稿自动存本地，防止编辑丢失 |
+| `useLocalDraft.ts` (118) | 草稿自动存本地，防止编辑丢失 后台启用页面隐藏时立即暂存。 |
 | `contentHeadings.ts` (60) | 给正文标题注入 id，供章节目录跳转；h1/h2/h3 都算 |
 | `chapters.ts` (88) | 章节永久编号：保存正文时盖 `data-ch`，供「免费试看章节」定位 |
 | `editorImageExtension.ts` (113) / `videoExtension.ts` (99) | TipTap 图片 / 视频扩展 |
 | `promptBlockExtension.ts` (80) | **提示词块**。存成 `<div data-prompt>`，前台由 `useCodeCopy` 加复制按钮。单独立节点而不用代码块，是为了以后能给提示词加「一键运行」时和真正的代码区分开。取消时要先把选区撑满整个块再 lift，否则只会提出光标所在那一段 |
+| `editorBlockCopy.ts` | 给编辑器里的代码和提示词块添加不入库的复制按钮 |
+| `blockCopyButton.ts` | 编辑与阅读共用的块复制按钮及剪贴板反馈 |
 | `editorSlashCommand.ts` (31) / `editorSlashItems.ts` (101) | 斜杠命令的机制与菜单项 |
 | `iterator-polyfill.ts` (87) | 补 Iterator Helpers，解决 pdfjs 在旧运行时崩溃 |
 | `submissionsApi.ts` (215) | **投稿与审核的所有读写**。单独成文件,不往 api.ts 里堆。`withdrawToDraft` 撤回=收进草稿箱;`submitDraft` 草稿重新投出;`fetchPublishedForEdit` 读**正式表**的当前内容用于「申请修改」预填——不能读当初那条投稿,发布后管理员可能改过,用旧数据填一提交就把管理员的修改覆盖了;`findPendingEditFor` 保证同一条内容只有一条待审修改申请 |
@@ -183,7 +191,7 @@ React 18 + TypeScript + Vite + Tailwind + shadcn/ui ｜ 后端 Supabase（Postgr
 | `use-mobile.tsx` (19) | 判断是否移动端 |
 | `use-debounce.ts` (15) | 防抖 |
 | `use-go-back.ts` (17) | 返回上一页 |
-| `useCodeCopy.ts` (95) | 给正文里的**代码块与提示词块**加复制按钮。正文是注入的 HTML，拿不到 React 节点，只能渲染后操作 DOM。提示词块取文时会先摘掉按钮本身，否则会把「复制」二字一起复制走 |
+| `useCodeCopy.ts` | 为已渲染的代码块和提示词块添加复制和换行工具栏 |
 
 ## 十三、类型与数据层
 

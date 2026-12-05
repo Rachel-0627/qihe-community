@@ -22,8 +22,8 @@ describe('rich-text rendering boundaries', () => {
     (path) => {
       const text = source(path);
       expect(text).toContain("from '@/lib/sanitizeRichHtml'");
-      expect(text).toMatch(/injectHeadingIds\(sanitizeRichHtml\(rawContent\)\)/);
-      expect(text).toContain('dangerouslySetInnerHTML');
+      expect(text).toMatch(/html: processedContent[\s\S]*?injectHeadingIds\(sanitizeRichHtml\(rawContent\)\)/);
+      expect(text).toMatch(/<DocumentBody\s+id="(?:case|project)-content"\s+html=\{processedContent\}/);
     },
   );
 });

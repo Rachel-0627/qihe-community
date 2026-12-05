@@ -1,6 +1,6 @@
 import { ArrowLeft, Inbox, LayoutDashboard, LayoutGrid, Menu, PenLine, Settings2, Sparkles, Users } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import AdminAccounts from '@/components/admin/AdminAccounts';
 import AdminAssistant from '@/components/admin/AdminAssistant';
 import AdminBenefits from '@/components/admin/AdminBenefits';
@@ -15,6 +15,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { useI18n } from '@/contexts/I18nContext';
 
 type TabKey = 'overview' | 'content' | 'community' | 'submissions' | 'copywriting' | 'benefits' | 'assistant' | 'accounts';
+const tabKeys: TabKey[] = ['overview', 'content', 'community', 'submissions', 'copywriting', 'benefits', 'assistant', 'accounts'];
 
 /**
  * 后台按站长任务组织：工作台集中待办与快捷入口，其余模块负责具体维护。
@@ -24,20 +25,35 @@ export default function AdminPage() {
   const { t } = useI18n();
   const { user, profile, loading: authLoading, profileLoading, profileError, refreshProfile } = useAuth();
   const navigate = useNavigate();
-  const [tab, setTab] = useState<TabKey>('overview');
+  const { pathname, search } = useLocation();
+  const [params, setParams] = useSearchParams();
+  const tab = tabKeys.find((key) => key === params.get('tab')) ?? 'overview';
   const [mobileOpen, setMobileOpen] = useState(false);
+  const setTab = (next: TabKey) => {
+    setParams((current) => {
+      const params = new URLSearchParams(current);
+      if (next === 'overview') params.delete('tab');
+      else params.set('tab', next);
+      if (next !== 'content') {
+        params.delete('section');
+        params.delete('editing');
+      }
+      return params;
+    }, { replace: true });
+  };
 
   useEffect(() => {
     if (!authLoading && !user) {
-      navigate('/login', { replace: true });
+      navigate('/login', { state: { from: pathname + search }, replace: true });
     }
-  }, [authLoading, user, navigate]);
+  }, [authLoading, user, pathname, search, navigate]);
 
   if (authLoading) {
     return <div className="py-24 text-center text-sm text-muted-foreground">{t('加载中…', 'Loading…')}</div>;
   }
   if (!user) return <div className="py-24 text-center text-sm text-muted-foreground">{t('请先登录后访问后台。', 'Please sign in to access the admin console.')}</div>;
-  if (profileLoading) {
+  // Token refreshes can fetch the same account's profile again while the editor is open.
+  if (profileLoading && !profile) {
     return <div className="py-24 text-center text-sm text-muted-foreground">{t('正在读取用户资料…', 'Loading your profile…')}</div>;
   }
   if (profileError) {

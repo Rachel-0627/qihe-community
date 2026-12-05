@@ -1,8 +1,18 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest';
 import { sanitizeRichHtml } from './sanitizeRichHtml';
+import { marked } from 'marked';
+import { injectHeadingIds } from './contentHeadings';
 
 describe('sanitizeRichHtml', () => {
+  it('keeps imported Markdown heading levels and their table of contents order', async () => {
+    const markdown = '# 第一章\n\n## 小节\n\n#### 四级标题\n\n###### 六级标题';
+    const html = sanitizeRichHtml(String(await marked.parse(markdown)));
+    const result = injectHeadingIds(html);
+    expect(result.html).toContain('<h4');
+    expect(result.html).toContain('<h6');
+    expect(result.headings.map((heading) => heading.level)).toEqual([1, 2, 4, 6]);
+  });
   it('removes dangerous elements and event handler attributes', () => {
     const html = sanitizeRichHtml(
       '<p onclick="alert(1)" style="background-image:url(javascript:alert(1))">safe</p><script>alert(1)</script><iframe src="https://evil.test"></iframe><object data="x"></object><img src="x" onerror="alert(1)"><svg onload="alert(1)"><circle /></svg>',

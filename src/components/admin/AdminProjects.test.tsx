@@ -44,7 +44,6 @@ vi.mock('@/contexts/AuthContext', () => ({ useAuth: () => ({ profile: mocks.prof
 vi.mock('react-router-dom', () => ({ useNavigate: () => mocks.navigate }));
 vi.mock('sonner', () => ({ toast: { error: mocks.toastError, success: mocks.toastSuccess } }));
 vi.mock('@/lib/documentImport', () => ({ importMarkdown: vi.fn(), importDocx: vi.fn(), importPdf: vi.fn() }));
-vi.mock('@/lib/useLocalDraft', () => ({ useLocalDraft: () => ({ clearDraft: vi.fn() }) }));
 vi.mock('@/components/editor/ImmersiveEditor', async () => {
   const React = await import('react');
   return { default: React.forwardRef(() => React.createElement('div')) };
@@ -60,6 +59,7 @@ afterEach(cleanup);
 describe('AdminProjects save', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    localStorage.clear();
     mocks.fetchProjects.mockResolvedValue([]);
     mocks.saveProject.mockResolvedValue(undefined);
     mocks.fetchProjectFilterOptions.mockResolvedValue([]);
@@ -132,6 +132,23 @@ describe('AdminProjects save', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: '添加图片' })).toHaveProperty('disabled', true));
     fireEvent.click(screen.getByRole('button', { name: '重新检查' }));
     await waitFor(() => expect(screen.getByRole('button', { name: '添加图片' })).toHaveProperty('disabled', false));
+  });
+
+  it('reopens a project with its last edits after the page is hidden and reloaded', async () => {
+    const id = 'p1';
+    mocks.fetchProjects.mockResolvedValue([{ id, title: '原项目', scene: 'AI', access_level: 'free', likes: 0, favorites: 0, views: 0 }]);
+    mocks.fetchProjectContent.mockResolvedValue({ allowed: true, content: '<p>原正文</p>' });
+    const first = render(<AdminProjects resumeEditor={id} />);
+    const dialog = await screen.findByRole('dialog', { name: '编辑项目' });
+    const title = dialog.querySelector('input')!;
+    fireEvent.change(title, { target: { value: '未保存的新标题' } });
+    fireEvent(window, new Event('pagehide'));
+    first.unmount();
+
+    render(<AdminProjects resumeEditor={id} />);
+    const reopened = await screen.findByRole('dialog', { name: '编辑项目' });
+    expect((reopened.querySelector('input') as HTMLInputElement).value).toBe('未保存的新标题');
+    expect(mocks.saveProject).not.toHaveBeenCalled();
   });
 });
 

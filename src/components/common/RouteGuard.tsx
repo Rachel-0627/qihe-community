@@ -49,9 +49,9 @@ export function RouteGuard({ children }: RouteGuardProps) {
   useEffect(() => {
     if (loading || !needsAuth) return;
     if (!user) {
-      navigate('/login', { state: { from: location.pathname }, replace: true });
+      navigate('/login', { state: { from: location.pathname + location.search }, replace: true });
     }
-  }, [user, loading, needsAuth, location.pathname, navigate]);
+  }, [user, loading, needsAuth, location.pathname, location.search, navigate]);
 
   // 只有受保护页面才需要等待鉴权结果。
   // 公开页面直接渲染 —— 否则首页每次加载都要整屏转圈等 session 返回。

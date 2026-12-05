@@ -14,11 +14,11 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { totalCount } from '@/lib/utils';
 import { injectHeadingIds, type ContentHeading } from '@/lib/contentHeadings';
 import { sanitizeRichHtml } from '@/lib/sanitizeRichHtml';
-import ChapterToc from '@/components/common/ChapterToc';
+import DocumentReadingLayout from '@/components/common/DocumentReadingLayout';
 import CommentsSection from '@/components/common/CommentsSection';
 import ShareDialog, { ShareButton } from '@/components/common/ShareDialog';
 import type { ProjectItem, ContentAccess, UnlockCountResult } from '@/types/types';
-import { useCodeCopy } from '@/hooks/useCodeCopy';
+import DocumentBody from '@/components/common/DocumentBody';
 
 export default function ProjectDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -129,21 +129,20 @@ export default function ProjectDetailPage() {
     [rawContent],
   );
 
-  // 目录以数据库返回的为准：它包含被锁住、正文没下发的章节。
-  // 旧正文还没盖过章节编号，退回用正文里解析出来的目录。
+  // 全文沿用正文标题层级。试看时使用服务端提供的章节名单标记未解锁内容。
   const tocHeadings = useMemo<ContentHeading[]>(() => {
     const stamped = chapters.filter((c) => c.ch);
-    if (stamped.length === 0) return headings;
-    return stamped.map((c) => ({ id: c.ch as string, ch: c.ch as string, text: c.text, level: 2, locked: c.locked }));
+    if (!stamped.some((c) => c.locked)) return headings;
+    const visibleByChapter = new Map(headings.map((heading) => [heading.ch, heading]));
+    return stamped.map((chapter) => {
+      const ch = chapter.ch as string;
+      const visible = visibleByChapter.get(ch);
+      return visible && !chapter.locked ? visible : {
+        id: ch, ch, text: chapter.text, level: 2, locked: chapter.locked,
+      };
+    });
   }, [chapters, headings]);
 
-  // 正文里的代码块加复制按钮。内容是注入的 HTML，拿不到 React 节点，
-  // 只能等渲染完再操作 DOM；必须放在 processedContent 声明之后
-  useCodeCopy('#project-content', {
-    copy: t('复制', 'Copy'),
-    copied: t('已复制', 'Copied'),
-    failed: t('复制失败', 'Copy failed'),
-  }, processedContent);
   const accessLabel = item ? ACCESS_LABELS[item.access_level as ContentAccess] : undefined;
   const accessText = accessLabel ? (lang === 'en' ? accessLabel.en : accessLabel.zh) : '';
   const locked = item ? !canAccessContent(tier, item.access_level) : false;
@@ -203,7 +202,7 @@ export default function ProjectDetailPage() {
   }
 
   return (
-    <article className="mx-auto max-w-3xl px-4 py-10 md:px-8 md:py-16">
+    <DocumentReadingLayout headings={tocHeadings} contentId="project-content">
       <Link to="/projects" className="inline-flex items-center gap-1 font-mono-label text-xs uppercase tracking-wider text-muted-foreground hover:text-accent">
         <ArrowLeft className="h-3.5 w-3.5" />
         {t('返回项目库', 'Back to projects')}
@@ -269,49 +268,36 @@ export default function ProjectDetailPage() {
         </div>
       )}
 
-      {/* 权限不够时也渲染正文区：里面是数据库切好的「引言 + 免费试看章节」，
-          右侧目录始终完整，被锁的章节只显示标题 */}
-      <div className="relative mt-10">
-        <div className="flex gap-12">
-          <div className="min-w-0 flex-1">
-            <div className="space-y-6">
-              <div
-                id="project-content"
-                className="project-content"
-                dangerouslySetInnerHTML={{ __html: processedContent }}
-              />
-
-              {locked ? (
-                <div className="flex flex-col items-center gap-4 border border-border bg-muted/40 px-6 py-12 text-center">
-                  <Lock className="h-8 w-8 text-muted-foreground" />
-                  {/* 文案沿用后台「锁定项目提示」的配置，原先用在列表页弹窗上 */}
-                  <p className="font-display text-lg text-foreground">
-                    {lang === 'en' && lockedDialog.titleEn ? lockedDialog.titleEn : lockedDialog.title}
-                  </p>
-                  <p className="max-w-md whitespace-pre-line text-sm text-muted-foreground text-pretty">
-                    {lang === 'en' && lockedDialog.contentEn ? lockedDialog.contentEn : lockedDialog.content}
-                  </p>
-                  <div className="flex flex-wrap items-center justify-center gap-3">
-                    <Button onClick={openUnlockDialog} className="gap-1.5 font-mono-label text-xs uppercase tracking-wider">
-                      <KeyRound className="h-3.5 w-3.5" />
-                      {t('使用免费额度解锁', 'Unlock with free quota')}
-                    </Button>
-                    <Link to="/benefits">
-                      <Button variant="outline" className="font-mono-label text-xs uppercase tracking-wider">{t('查看会员权益', 'View benefits')}</Button>
-                    </Link>
-                  </div>
-                </div>
-              ) : (
-                item.video_url && (
-                  <div className="aspect-video w-full overflow-hidden border border-border">
-                    <video src={item.video_url} controls className="h-full w-full" />
-                  </div>
-                )
-              )}
+      {/* 正文仍来自服务端返回的全文或试看内容。 */}
+      <div className="mt-10 space-y-6">
+        <DocumentBody id="project-content" html={processedContent} />
+        {locked ? (
+          <div className="flex flex-col items-center gap-4 border border-border bg-muted/40 px-6 py-12 text-center">
+            <Lock className="h-8 w-8 text-muted-foreground" />
+            {/* 文案沿用后台「锁定项目提示」的配置，原先用在列表页弹窗上 */}
+            <p className="font-display text-lg text-foreground">
+              {lang === 'en' && lockedDialog.titleEn ? lockedDialog.titleEn : lockedDialog.title}
+            </p>
+            <p className="max-w-md whitespace-pre-line text-sm text-muted-foreground text-pretty">
+              {lang === 'en' && lockedDialog.contentEn ? lockedDialog.contentEn : lockedDialog.content}
+            </p>
+            <div className="flex flex-wrap items-center justify-center gap-3">
+              <Button onClick={openUnlockDialog} className="gap-1.5 font-mono-label text-xs uppercase tracking-wider">
+                <KeyRound className="h-3.5 w-3.5" />
+                {t('使用免费额度解锁', 'Unlock with free quota')}
+              </Button>
+              <Link to="/benefits">
+                <Button variant="outline" className="font-mono-label text-xs uppercase tracking-wider">{t('查看会员权益', 'View benefits')}</Button>
+              </Link>
             </div>
           </div>
-          <ChapterToc headings={tocHeadings} contentSelector="#project-content" className="w-56 shrink-0" />
-        </div>
+        ) : (
+          item.video_url && (
+            <div className="aspect-video w-full overflow-hidden border border-border">
+              <video src={item.video_url} controls className="h-full w-full" />
+            </div>
+          )
+        )}
       </div>
       {!locked && <CommentsSection />}
 
@@ -360,7 +346,7 @@ export default function ProjectDetailPage() {
         title={title}
         shareUrl={`${typeof window !== 'undefined' ? window.location.origin : ''}/projects/${item.id}`}
       />
-    </article>
+    </DocumentReadingLayout>
   );
 }
 

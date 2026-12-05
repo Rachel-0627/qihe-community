@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 // @ts-ignore
 import { supabase } from '@/db/supabase';
 import type { User } from '@supabase/supabase-js';
@@ -45,70 +45,81 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [profileLoading, setProfileLoading] = useState(false);
   const [profileError, setProfileError] = useState<Error | null>(null);
 
-  const loadProfile = async (userId: string) => {
+  const sessionUserId = useRef<string | null>(null);
+  const profileRequest = useRef(0);
+
+  const loadProfile = useCallback(async (userId: string) => {
+    const request = ++profileRequest.current;
     setProfileLoading(true);
     setProfileError(null);
     try {
-      setProfile(await getProfile(userId));
+      const result = await getProfile(userId);
+      if (request === profileRequest.current) setProfile(result);
     } catch (error) {
+      if (request !== profileRequest.current) return;
       setProfile(null);
       setProfileError(error instanceof Error ? error : new Error('获取用户信息失败'));
     } finally {
-      setProfileLoading(false);
+      if (request === profileRequest.current) setProfileLoading(false);
     }
-  };
+  }, []);
 
   const refreshProfile = async () => {
-    if (!user) {
-      setProfile(null);
-      setProfileError(null);
-      setProfileLoading(false);
-      return;
-    }
-
-    await loadProfile(user.id);
+    if (user) await loadProfile(user.id);
   };
 
   useEffect(() => {
-    supabase
-      .auth
-      .getSession()
-      // @ts-ignore
-      .then(({ data: { session } }) => {
-        const sessionUser = session?.user ?? null;
-        setUser(sessionUser);
-        if (sessionUser) {
-          void loadProfile(sessionUser.id);
-        } else {
-          setProfile(null);
-          setProfileError(null);
-          setProfileLoading(false);
-        }
-      })
-      // @ts-ignore
-      .catch(error => {
-        toast.error(`获取用户信息失败: ${error.message}`);
-      })
-      .finally(() => {
-        setLoading(false);
-      });
+    let disposed = false;
+    let receivedAuthEvent = false;
+    let updateTimer: ReturnType<typeof setTimeout> | undefined;
 
-    // @ts-ignore
-    // In this function, do NOT use any await calls. Use `.then()` instead to avoid deadlocks.
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
-      const sessionUser = session?.user ?? null;
-      setUser(sessionUser);
-      if (sessionUser) {
-        void loadProfile(sessionUser.id);
-      } else {
+    function syncUser(nextUser: User | null, reloadProfile = false) {
+      const nextId = nextUser?.id ?? null;
+      const changed = sessionUserId.current !== nextId;
+      if (changed) {
+        sessionUserId.current = nextId;
+        profileRequest.current++;
         setProfile(null);
         setProfileError(null);
-        setProfileLoading(false);
+        setProfileLoading(!!nextId);
       }
+      if (changed || reloadProfile) setUser(nextUser);
+      if (nextId && (changed || reloadProfile)) {
+        clearTimeout(updateTimer);
+        updateTimer = setTimeout(() => {
+          if (!disposed && sessionUserId.current === nextId) void loadProfile(nextId);
+        }, 0);
+      }
+    }
+
+    supabase.auth.getSession()
+      .then(({ data: { session } }) => {
+        if (!disposed && !receivedAuthEvent) syncUser(session?.user ?? null);
+      })
+      .catch((error) => {
+        if (!disposed && !receivedAuthEvent) toast.error(`获取用户信息失败: ${error.message}`);
+      })
+      .finally(() => {
+        if (!disposed) setLoading(false);
+      });
+
+    // Supabase can emit SIGNED_IN again on focus, followed by TOKEN_REFRESHED.
+    // A session update for the same user leaves the active profile and editor mounted.
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
+      if (disposed) return;
+      receivedAuthEvent = true;
+      syncUser(session?.user ?? null, event === 'USER_UPDATED');
+      setLoading(false);
     });
 
-    return () => subscription.unsubscribe();
-  }, []);
+    return () => {
+      disposed = true;
+      clearTimeout(updateTimer);
+      sessionUserId.current = null;
+      profileRequest.current++;
+      subscription.unsubscribe();
+    };
+  }, [loadProfile]);
 
   const signInWithUsername = async (username: string, password: string) => {
     try {
@@ -159,6 +170,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const signOut = async () => {
     await supabase.auth.signOut();
+    sessionUserId.current = null;
+    profileRequest.current++;
     setUser(null);
     setProfile(null);
     setProfileError(null);

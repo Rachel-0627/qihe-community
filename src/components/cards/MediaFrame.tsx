@@ -3,6 +3,7 @@ import { cn } from '@/lib/utils';
 interface MediaFrameProps {
   src?: string | null;
   videoSrc?: string | null;
+  media?: React.ReactNode;
   alt: string;
   className?: string;
   aspectClass?: string;
@@ -17,6 +18,7 @@ interface MediaFrameProps {
 export default function MediaFrame({
   src,
   videoSrc,
+  media,
   alt,
   className,
   aspectClass = 'aspect-[4/3]',
@@ -31,7 +33,7 @@ export default function MediaFrame({
         className
       )}
     >
-      {videoSrc ? (
+      {media ?? (videoSrc ? (
         <video
           data-testid="media-frame-video"
           src={videoSrc}
@@ -54,7 +56,7 @@ export default function MediaFrame({
         <div className="flex h-full w-full items-center justify-center rounded-md border border-border bg-muted">
           <span className="font-mono-label text-[10px] uppercase tracking-wider text-muted-foreground">No Image</span>
         </div>
-      )}
+      ))}
       {children}
     </div>
   );

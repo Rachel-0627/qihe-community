@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { useI18n } from '@/contexts/I18nContext';
 import { useSiteSettings } from '@/contexts/SiteSettingsContext';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
@@ -24,7 +25,26 @@ export default function AdminContentHub() {
   const { t } = useI18n();
   const { navLabels } = useSiteSettings();
   const plazaLabel = navLabels['/discuss'] ?? { zh: '广场', en: 'Plaza' };
-  const [section, setSection] = useState<'cases' | 'projects' | 'events' | 'discuss' | 'tools'>('cases');
+  const [params, setParams] = useSearchParams();
+  const sections = ['cases', 'projects', 'events', 'discuss', 'tools'] as const;
+  const section = sections.find((key) => key === params.get('section')) ?? 'cases';
+  const editing = params.get('editing');
+  const setSection = (next: string) => {
+    setParams((current) => {
+      const nextParams = new URLSearchParams(current);
+      nextParams.set('section', next);
+      nextParams.delete('editing');
+      return nextParams;
+    }, { replace: true });
+  };
+  const setEditor = (id: string | null) => {
+    setParams((current) => {
+      const nextParams = new URLSearchParams(current);
+      if (id) nextParams.set('editing', id);
+      else nextParams.delete('editing');
+      return nextParams;
+    }, { replace: true });
+  };
   const [cfOpen, setCfOpen] = useState(false);
   const [pfOpen, setPfOpen] = useState(false);
   const [efOpen, setEfOpen] = useState(false);
@@ -37,7 +57,7 @@ export default function AdminContentHub() {
         <h2 className="mt-1 font-display text-xl font-medium">{t(`案例 · 项目库 · 城市组局 · ${plazaLabel.zh} · 工具`, `Cases · Projects · Events · ${plazaLabel.en} · Tools`)}</h2>
       </div>
 
-      <Tabs value={section} onValueChange={(v) => setSection(v as typeof section)} className="mt-6">
+      <Tabs value={section} onValueChange={setSection} className="mt-6">
         <TabsList className="h-auto w-full flex-wrap justify-start gap-1 bg-muted/40 p-1">
           <TabsTrigger value="cases" className="gap-1.5 px-3 py-2 font-mono-label text-xs uppercase tracking-wider data-[state=active]:bg-card">
             <FileText className="h-3.5 w-3.5" />{t('案例', 'Cases')}
@@ -69,7 +89,7 @@ export default function AdminContentHub() {
               <AdminCaseFilters />
             </CollapsibleContent>
           </Collapsible>
-          <AdminCases />
+          <AdminCases resumeEditor={section === 'cases' ? editing : null} onEditorChange={setEditor} />
         </TabsContent>
 
         <TabsContent value="projects" className="mt-6">
@@ -85,7 +105,7 @@ export default function AdminContentHub() {
               <AdminProjectFilters />
             </CollapsibleContent>
           </Collapsible>
-          <AdminProjects />
+          <AdminProjects resumeEditor={section === 'projects' ? editing : null} onEditorChange={setEditor} />
         </TabsContent>
 
         <TabsContent value="events" className="mt-6">

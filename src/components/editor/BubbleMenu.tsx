@@ -7,6 +7,7 @@ import { cn } from '@/lib/utils';
 
 interface BubbleMenuProps {
   editor: Editor;
+  popupContainerId?: string;
 }
 
 function ToolButton({
@@ -35,7 +36,7 @@ function ToolButton({
   );
 }
 
-export default function BubbleMenu({ editor }: BubbleMenuProps) {
+export default function BubbleMenu({ editor, popupContainerId }: BubbleMenuProps) {
   const [linkOpen, setLinkOpen] = useState(false);
   const [linkUrl, setLinkUrl] = useState('');
 
@@ -56,6 +57,7 @@ export default function BubbleMenu({ editor }: BubbleMenuProps) {
   };
 
   const isImageSelected = editor.isActive('editorImage');
+  const popupContainer = popupContainerId ? document.getElementById(popupContainerId) : undefined;
 
   return (
     <TiptapBubbleMenu
@@ -131,7 +133,7 @@ export default function BubbleMenu({ editor }: BubbleMenuProps) {
                   <Link2 className="h-4 w-4" />
                 </button>
               </PopoverTrigger>
-              <PopoverContent className="w-64 p-2" side="bottom" align="center">
+              <PopoverContent container={popupContainer} className="w-64 p-2" side="bottom" align="center">
                 <div className="flex items-center gap-2">
                   <input
                     autoFocus
@@ -158,7 +160,7 @@ export default function BubbleMenu({ editor }: BubbleMenuProps) {
                   <MoreHorizontal className="h-4 w-4" />
                 </button>
               </PopoverTrigger>
-              <PopoverContent className="w-40 p-1" side="bottom" align="end">
+              <PopoverContent container={popupContainer} className="w-40 p-1" side="bottom" align="end">
                 <button type="button" onClick={() => editor.chain().focus().toggleStrike().run()} className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-sm text-foreground hover:bg-muted">
                   <Strikethrough className="h-4 w-4" /> 删除线
                 </button>

@@ -1,8 +1,8 @@
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useCallback, useMemo, useId, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useI18n } from '@/contexts/I18nContext';
 import { useAuth } from '@/contexts/AuthContext';
-import { fetchProjects, saveProject, deleteProject, deleteProjects, bulkUpdateProjects, ACCESS_LABELS, fetchProjectFilterOptions, isShowOnHomeReady, isProjectGalleryReady } from '@/lib/api';
+import { fetchProjects, fetchProjectById, saveProject, deleteProject, deleteProjects, bulkUpdateProjects, ACCESS_LABELS, fetchProjectFilterOptions, isShowOnHomeReady, isProjectGalleryReady } from '@/lib/api';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -21,7 +21,8 @@ import MultiImageUploadField from '@/components/common/MultiImageUploadField';
 import NumberField from '@/components/admin/NumberField';
 import { fetchProjectContent, toggleProjectPinned } from '@/lib/api';
 import { importMarkdown, importDocx, importPdf, type ImportResult } from '@/lib/documentImport';
-import { useLocalDraft } from '@/lib/useLocalDraft';
+import { loadDraft, saveDraft, useLocalDraft } from '@/lib/useLocalDraft';
+import AdminWritingDialog from '@/components/admin/AdminWritingDialog';
 import { totalCount } from '@/lib/utils';
 import PreviewChapterPicker from '@/components/admin/PreviewChapterPicker';
 import { stampChapters } from '@/lib/chapters';
@@ -40,10 +41,13 @@ const emptyProject = (scene: string, maturity: string): Partial<ProjectItem> => 
   base_likes: 0, base_favorites: 0, base_views: 0,
 });
 
-export default function AdminProjects() {
+export default function AdminProjects({ resumeEditor, onEditorChange }: {
+  resumeEditor?: string | null;
+  onEditorChange?: (id: string | null) => void;
+} = {}) {
   const { t, lang } = useI18n();
   const navigate = useNavigate();
-  const { profile } = useAuth();
+  const { profile, user } = useAuth();
 
   const [items, setItems] = useState<ProjectItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -61,6 +65,16 @@ export default function AdminProjects() {
   const [galleryStatus, setGalleryStatus] = useState<'checking' | 'ready' | 'missing'>('checking');
   const [filterOptions, setFilterOptions] = useState<ProjectFilterOption[]>([]);
   const editorRef = useRef<ImmersiveEditorApi>(null);
+  const writingWorkspaceId = useId();
+  const isEditingExisting = items.some((item) => item.id === editing?.id);
+  const draftType = user ? `project-${user.id}` : 'project';
+  const initialEditing = useRef<Partial<ProjectItem> | null>(null);
+  const draftId = isEditingExisting ? editing?.id ?? 'new' : 'new';
+  const draftKey = useMemo(() => ({ type: draftType, id: draftId }), [draftType, draftId]);
+  const openedEditor = useRef<string | null>(null);
+  const editorRequest = useRef(0);
+
+  useEffect(() => () => { editorRequest.current++; }, []);
 
   const sceneOptions = filterOptions.filter((o) => o.group === 'scene' && o.is_active);
   const maturityOptions = filterOptions.filter((o) => o.group === 'maturity' && o.is_active);
@@ -90,31 +104,87 @@ export default function AdminProjects() {
       .finally(() => setLoading(false));
   }, [profile, navigate, t]);
 
-  const openNew = () => { setEditing(emptyProject(defaultScene, defaultMaturity)); setOpen(true); };
-  // 正文/外链受列级权限保护，列表数据里没有，必须单独取回后再打开编辑器。
-  // 取不到就不打开弹窗，否则管理员会在「空正文」上点保存，把已有内容覆盖掉。
+  const showNew = useCallback(() => {
+    editorRequest.current++;
+    const draft = loadDraft<Partial<ProjectItem>>({ type: draftType, id: 'new' });
+    const initial = { ...emptyProject(defaultScene, defaultMaturity), ...draft };
+    initialEditing.current = initial;
+    setEditing(initial);
+    setOpen(true);
+    openedEditor.current = 'new';
+  }, [defaultScene, defaultMaturity, draftType]);
+
+  const loadForEdit = useCallback(async (item: ProjectItem) => {
+    // Keep reading the protected body through the server before applying any local draft.
+    const res = await fetchProjectContent(item.id);
+    if (!res.allowed) throw new Error('no access');
+    const draft = loadDraft<Partial<ProjectItem>>({ type: draftType, id: item.id });
+    return {
+      ...item,
+      content: stampChapters(res.content ?? ''),
+      content_en: res.content_en ?? '',
+      external_url: res.external_url ?? '',
+      preview_chapters: res.preview_chapters ?? [],
+      ...draft,
+      id: item.id,
+    };
+  }, [draftType]);
+
+  const openNew = () => { showNew(); onEditorChange?.('new'); };
   const openEdit = async (item: ProjectItem) => {
+    const request = ++editorRequest.current;
     try {
-      const res = await fetchProjectContent(item.id);
-      if (!res.allowed) throw new Error('no access');
-      setEditing({
-        ...item,
-        content: stampChapters(res.content ?? ''),
-        content_en: res.content_en ?? '',
-        external_url: res.external_url ?? '',
-        preview_chapters: res.preview_chapters ?? [],
-      });
+      const project = await loadForEdit(item);
+      if (request !== editorRequest.current) return;
+      openedEditor.current = item.id;
+      initialEditing.current = project;
+      setEditing(project);
       setOpen(true);
+      onEditorChange?.(item.id);
     } catch {
-      toast.error(t('正文加载失败，请稍后重试', 'Failed to load content, please retry'));
+      if (request === editorRequest.current) toast.error(t('正文加载失败，请稍后重试', 'Failed to load content, please retry'));
     }
   };
 
+  useEffect(() => {
+    if (!resumeEditor || loading || open || openedEditor.current === resumeEditor) return;
+    if (resumeEditor === 'new') {
+      showNew();
+      return;
+    }
+    const request = ++editorRequest.current;
+    async function resumeProject(id: string) {
+      try {
+        const item = items.find((item) => item.id === id) ?? await fetchProjectById(id);
+        if (request !== editorRequest.current) return;
+        if (!item) throw new Error('Project no longer exists');
+        const project = await loadForEdit(item);
+        if (request !== editorRequest.current) return;
+        openedEditor.current = id;
+        initialEditing.current = project;
+        setEditing(project);
+        setOpen(true);
+      } catch {
+        if (request === editorRequest.current) toast.error(t('正文加载失败，请刷新重试', 'Failed to load content. Refresh and retry.'));
+      }
+    }
+    void resumeProject(resumeEditor);
+    return () => { if (request === editorRequest.current) editorRequest.current++; };
+  }, [items, loading, open, resumeEditor, loadForEdit, showNew, t]);
+
+  const closeEditor = useCallback(() => {
+    editorRequest.current++;
+    setOpen(false);
+    setEditing(null);
+    onEditorChange?.(null);
+  }, [onEditorChange]);
+
   const { clearDraft: clearProjectDraft } = useLocalDraft<Partial<ProjectItem>>(
-    { type: 'project', id: editing?.id || 'new' },
+    draftKey,
     editing || {},
     (draft) => setEditing((prev) => (prev ? { ...prev, ...draft } : prev)),
-    open
+    open && editing !== initialEditing.current,
+    { restore: false, flushOnLeave: true },
   );
 
   const handleSave = useCallback(async () => {
@@ -134,8 +204,7 @@ export default function AdminProjects() {
       await saveProject(payload, { idempotentCreate: isNewProject });
       clearProjectDraft();
       toast.success(t('保存成功', 'Saved successfully'));
-      setOpen(false);
-      setEditing(null);
+      closeEditor();
       if (payload.id) {
         setItems((prev) =>
           prev.map((c) =>
@@ -159,7 +228,7 @@ export default function AdminProjects() {
       savingRef.current = false;
       setSaving(false);
     }
-  }, [editing, items, t, clearProjectDraft]);
+  }, [editing, items, t, clearProjectDraft, closeEditor]);
 
   const handleTogglePinned = async (item: ProjectItem) => {
     const nextPinned = !item.is_pinned;
@@ -283,150 +352,161 @@ export default function AdminProjects() {
           <p className="editorial-label">{t('项目管理', 'Projects')}</p>
           <h2 className="mt-1 font-display text-xl font-medium">{t('管理 AI 项目', 'Manage AI Projects')}</h2>
         </div>
-        <Dialog open={open} onOpenChange={(v) => { if (saving) return; setOpen(v); if (!v) setEditing(null); }}>
+        <Dialog open={open} onOpenChange={(next) => { if (!next && !saving) { if (editing && editing !== initialEditing.current) saveDraft(draftKey, editing); closeEditor(); } }}>
           <DialogTrigger asChild>
             <Button onClick={openNew} className="gap-1.5 font-mono-label text-xs"><Plus className="h-3.5 w-3.5" />{t('新建项目', 'New Project')}</Button>
           </DialogTrigger>
-          <AnimatedDialogContent open={open} className="max-h-[90dvh] max-w-[calc(100%-2rem)] overflow-y-auto md:max-w-2xl">
-            <DialogHeader><DialogTitle className="font-display">{editing?.id ? t('编辑项目', 'Edit Project') : t('新建项目', 'New Project')}</DialogTitle></DialogHeader>
-            {editing && (
-              <div className="space-y-4">
-                <div className="grid grid-cols-1 gap-4">
+          {open && editing && (
+            <AdminWritingDialog
+              id={writingWorkspaceId}
+              title={isEditingExisting ? t('编辑项目', 'Edit Project') : t('新建项目', 'New Project')}
+              html={typeof editing.content === 'string' ? editing.content : ''}
+              onSave={handleSave}
+              onSaveDraft={() => saveDraft(draftKey, editing)}
+              saving={saving}
+              titleMissing={!editing.title?.trim()}
+              titleField={
                   <Field label={t('标题', 'Title')}>
                     <div className="relative">
                       <Input value={editing.title || ''} onChange={(e) => setEditing({ ...editing, title: e.target.value })} className="px-3" />
                     </div>
                   </Field>
-                  <Field label={t('摘要', 'Summary')}>
-                    <div className="relative">
-                      <Textarea value={editing.summary || ''} onChange={(e) => setEditing({ ...editing, summary: e.target.value })} className="px-3" rows={2} />
+              }
+              settings={
+                <div className="space-y-4">
+                  <div className="grid grid-cols-1 gap-4">
+                    <Field label={t('摘要', 'Summary')}>
+                      <div className="relative">
+                        <Textarea value={editing.summary || ''} onChange={(e) => setEditing({ ...editing, summary: e.target.value })} className="px-3" rows={2} />
+                      </div>
+                    </Field>
+                    <div className="grid grid-cols-1 gap-4">
+                      <MultiImageUploadField
+                        label={t('卡片图片集', 'Card image gallery')}
+                        value={editing.gallery_urls?.length ? editing.gallery_urls : (editing.cover_url ? [editing.cover_url] : [])}
+                        onChange={(urls) => setEditing({ ...editing, gallery_urls: urls, cover_url: urls[0] || '' })}
+                        folder="projects/covers"
+                        id={editing.id}
+                        disabled={galleryStatus !== 'ready'}
+                      />
+                      <FileUploadField label={t('视频', 'Video')} value={editing.video_url || ''} onChange={(url) => setEditing({ ...editing, video_url: url })} folder="projects/videos" accept="video/mp4" preview="video" id={editing.id} />
                     </div>
-                  </Field>
-                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                    <MultiImageUploadField
-                      label={t('卡片图片集', 'Card image gallery')}
-                      value={editing.gallery_urls?.length ? editing.gallery_urls : (editing.cover_url ? [editing.cover_url] : [])}
-                      onChange={(urls) => setEditing({ ...editing, gallery_urls: urls, cover_url: urls[0] || '' })}
-                      folder="projects/covers"
-                      id={editing.id}
-                      disabled={galleryStatus !== 'ready'}
-                    />
-                    <FileUploadField label={t('视频', 'Video')} value={editing.video_url || ''} onChange={(url) => setEditing({ ...editing, video_url: url })} folder="projects/videos" accept="video/mp4" preview="video" id={editing.id} />
-                  </div>
-                  {galleryStatus !== 'ready' && (
-                    <div className="flex items-center justify-between gap-3 text-xs text-muted-foreground" role="status" aria-live="polite">
-                      <span>
-                        {galleryStatus === 'checking'
-                          ? t('正在检查多图轮播数据库状态…', 'Checking the project gallery database…')
-                          : t('多图轮播数据库字段尚未启用，请先应用迁移。', 'The project gallery database field is not enabled yet. Apply the migration first.')}
-                      </span>
-                      {galleryStatus === 'missing' && (
-                        <Button type="button" variant="outline" size="sm" onClick={() => void checkGalleryReady()}>
-                          {t('重新检查', 'Retry')}
-                        </Button>
-                      )}
-                    </div>
-                  )}
-                  <Field label={t('外部链接', 'External URL')}><Input value={editing.external_url || ''} onChange={(e) => setEditing({ ...editing, external_url: e.target.value })} className="px-3" /></Field>
-                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                    <Field label={t('应用场景', 'Scene')}>
-                      <Select value={editing.scene || defaultScene} onValueChange={(v) => setEditing({ ...editing, scene: v })}>
-                        <SelectTrigger><SelectValue /></SelectTrigger>
-                        <SelectContent>
-                          {sceneOptions.map((s) => <SelectItem key={s.id} value={s.name}>{s.name}</SelectItem>)}
-                          {sceneOptions.length === 0 && <SelectItem value={editing.scene || ''}>{editing.scene}</SelectItem>}
-                        </SelectContent>
-                      </Select>
-                    </Field>
-                    <Field label={t('成熟度', 'Maturity')}>
-                      <Select value={editing.maturity || defaultMaturity} onValueChange={(v) => setEditing({ ...editing, maturity: v })}>
-                        <SelectTrigger><SelectValue /></SelectTrigger>
-                        <SelectContent>
-                          {maturityOptions.map((m) => <SelectItem key={m.id} value={m.name}>{m.name}</SelectItem>)}
-                          {maturityOptions.length === 0 && <SelectItem value={editing.maturity || ''}>{editing.maturity}</SelectItem>}
-                        </SelectContent>
-                      </Select>
-                    </Field>
-                    <Field label={t('访问级别', 'Access Level')}>
-                      <Select value={editing.access_level || 'free'} onValueChange={(v) => setEditing({ ...editing, access_level: v as ContentAccess })}>
-                        <SelectTrigger><SelectValue /></SelectTrigger>
-                        <SelectContent>{ACCESS.map((a) => <SelectItem key={a} value={a}>{lang === 'en' ? ACCESS_LABELS[a].en : ACCESS_LABELS[a].zh}</SelectItem>)}</SelectContent>
-                      </Select>
-                    </Field>
-                  </div>
-                </div>
-                {/* 紧挨着「访问级别」：选了付费级别马上就能看到试看设置，
-                    放到正文编辑器下面的话要滚很久，容易以为没这个功能 */}
-                {(editing.access_level || 'free') !== 'free' && (
-                  <PreviewChapterPicker
-                    content={typeof editing.content === 'string' ? editing.content : ''}
-                    value={editing.preview_chapters ?? []}
-                    onChange={(next) => setEditing({ ...editing, preview_chapters: next })}
-                    onStamp={(html) => setEditing({ ...editing, content: html })}
-                  />
-                )}
-                <div className="space-y-1.5">
-                  <Label className="font-mono-label text-xs uppercase tracking-wider text-muted-foreground">{t('正文内容', 'Content')}</Label>
-                  <ImmersiveEditor
-                    ref={editorRef}
-                    value={typeof editing.content === 'string' ? editing.content : ''}
-                    onChange={(html) => setEditing({ ...editing, content: html })}
-                    uploadFolder="projects"
-                    uploadId={editing.id}
-                    onImportFile={handleImportFile}
-                  />
-                </div>
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-                  <NumberField
-                    label={t('基础点赞', 'Base likes')}
-                    value={editing.base_likes}
-                    onChange={(v) => setEditing({ ...editing, base_likes: v })}
-                    actual={editing.likes}
-                  />
-                  <NumberField
-                    label={t('基础收藏', 'Base favorites')}
-                    value={editing.base_favorites}
-                    onChange={(v) => setEditing({ ...editing, base_favorites: v })}
-                    actual={editing.favorites}
-                  />
-                  <NumberField
-                    label={t('基础浏览', 'Base views')}
-                    value={editing.base_views}
-                    onChange={(v) => setEditing({ ...editing, base_views: v })}
-                    actual={editing.views}
-                  />
-                </div>
-                <div className="flex items-center gap-3 border border-border bg-muted/30 px-4 py-3">
-                  <Switch
-                    id="project-pinned"
-                    checked={!!editing.is_pinned}
-                    onCheckedChange={(v) => setEditing({ ...editing, is_pinned: v })}
-                  />
-                  <Label htmlFor="project-pinned" className="flex items-center gap-1.5 font-mono-label text-xs uppercase tracking-wider text-muted-foreground">
-                    <Pin className="h-3.5 w-3.5 text-accent" />
-                    {t('置顶展示（优先排在列表最前列）', 'Pin to top (prioritize at the top of list)')}
-                  </Label>
-                </div>
-                <div className="flex items-center gap-3 border border-border bg-muted/30 px-4 py-3">
-                  <Switch
-                    id="project-on-home"
-                    disabled={!homeToggleReady}
-                    checked={editing.show_on_home !== false}
-                    onCheckedChange={(v) => setEditing({ ...editing, show_on_home: v })}
-                  />
-                  <Label htmlFor="project-on-home" className="font-mono-label text-xs uppercase tracking-wider text-muted-foreground">
-                    {t('在首页「热门项目」板块展示', 'Show in homepage "Trending Projects" section')}
-                    {!homeToggleReady && (
-                      <span className="ml-2 normal-case tracking-normal text-destructive">
-                        {t('（暂不可用 · 需先更新数据库）', '(unavailable · database update required)')}
-                      </span>
+                    {galleryStatus !== 'ready' && (
+                      <div className="flex items-center justify-between gap-3 text-xs text-muted-foreground" role="status" aria-live="polite">
+                        <span>
+                          {galleryStatus === 'checking'
+                            ? t('正在检查多图轮播数据库状态…', 'Checking the project gallery database…')
+                            : t('多图轮播数据库字段尚未启用，请先应用迁移。', 'The project gallery database field is not enabled yet. Apply the migration first.')}
+                        </span>
+                        {galleryStatus === 'missing' && (
+                          <Button type="button" variant="outline" size="sm" onClick={() => void checkGalleryReady()}>
+                            {t('重新检查', 'Retry')}
+                          </Button>
+                        )}
+                      </div>
                     )}
-                  </Label>
+                    <Field label={t('外部链接', 'External URL')}><Input value={editing.external_url || ''} onChange={(e) => setEditing({ ...editing, external_url: e.target.value })} className="px-3" /></Field>
+                    <div className="grid grid-cols-1 gap-4">
+                      <Field label={t('应用场景', 'Scene')}>
+                        <Select value={editing.scene || defaultScene} onValueChange={(v) => setEditing({ ...editing, scene: v })}>
+                          <SelectTrigger><SelectValue /></SelectTrigger>
+                          <SelectContent>
+                            {sceneOptions.map((s) => <SelectItem key={s.id} value={s.name}>{s.name}</SelectItem>)}
+                            {sceneOptions.length === 0 && <SelectItem value={editing.scene || ''}>{editing.scene}</SelectItem>}
+                          </SelectContent>
+                        </Select>
+                      </Field>
+                      <Field label={t('成熟度', 'Maturity')}>
+                        <Select value={editing.maturity || defaultMaturity} onValueChange={(v) => setEditing({ ...editing, maturity: v })}>
+                          <SelectTrigger><SelectValue /></SelectTrigger>
+                          <SelectContent>
+                            {maturityOptions.map((m) => <SelectItem key={m.id} value={m.name}>{m.name}</SelectItem>)}
+                            {maturityOptions.length === 0 && <SelectItem value={editing.maturity || ''}>{editing.maturity}</SelectItem>}
+                          </SelectContent>
+                        </Select>
+                      </Field>
+                      <Field label={t('访问级别', 'Access Level')}>
+                        <Select value={editing.access_level || 'free'} onValueChange={(v) => setEditing({ ...editing, access_level: v as ContentAccess })}>
+                          <SelectTrigger><SelectValue /></SelectTrigger>
+                          <SelectContent>{ACCESS.map((a) => <SelectItem key={a} value={a}>{lang === 'en' ? ACCESS_LABELS[a].en : ACCESS_LABELS[a].zh}</SelectItem>)}</SelectContent>
+                        </Select>
+                      </Field>
+                    </div>
+                  </div>
+                  {/* 紧挨着「访问级别」：选了付费级别马上就能看到试看设置，
+                      放到正文编辑器下面的话要滚很久，容易以为没这个功能 */}
+                  {(editing.access_level || 'free') !== 'free' && (
+                    <PreviewChapterPicker
+                      content={typeof editing.content === 'string' ? editing.content : ''}
+                      value={editing.preview_chapters ?? []}
+                      onChange={(next) => setEditing({ ...editing, preview_chapters: next })}
+                      onStamp={(html) => setEditing({ ...editing, content: html })}
+                    />
+                  )}
+                  <div className="grid grid-cols-1 gap-3">
+                    <NumberField
+                      label={t('基础点赞', 'Base likes')}
+                      value={editing.base_likes}
+                      onChange={(v) => setEditing({ ...editing, base_likes: v })}
+                      actual={editing.likes}
+                    />
+                    <NumberField
+                      label={t('基础收藏', 'Base favorites')}
+                      value={editing.base_favorites}
+                      onChange={(v) => setEditing({ ...editing, base_favorites: v })}
+                      actual={editing.favorites}
+                    />
+                    <NumberField
+                      label={t('基础浏览', 'Base views')}
+                      value={editing.base_views}
+                      onChange={(v) => setEditing({ ...editing, base_views: v })}
+                      actual={editing.views}
+                    />
+                  </div>
+                  <div className="flex items-center gap-3 border border-border bg-muted/30 px-4 py-3">
+                    <Switch
+                      id="project-pinned"
+                      checked={!!editing.is_pinned}
+                      onCheckedChange={(v) => setEditing({ ...editing, is_pinned: v })}
+                    />
+                    <Label htmlFor="project-pinned" className="flex items-center gap-1.5 font-mono-label text-xs uppercase tracking-wider text-muted-foreground">
+                      <Pin className="h-3.5 w-3.5 text-accent" />
+                      {t('置顶展示（优先排在列表最前列）', 'Pin to top (prioritize at the top of list)')}
+                    </Label>
+                  </div>
+                  <div className="flex items-center gap-3 border border-border bg-muted/30 px-4 py-3">
+                    <Switch
+                      id="project-on-home"
+                      disabled={!homeToggleReady}
+                      checked={editing.show_on_home !== false}
+                      onCheckedChange={(v) => setEditing({ ...editing, show_on_home: v })}
+                    />
+                    <Label htmlFor="project-on-home" className="font-mono-label text-xs uppercase tracking-wider text-muted-foreground">
+                      {t('在首页「热门项目」板块展示', 'Show in homepage "Trending Projects" section')}
+                      {!homeToggleReady && (
+                        <span className="ml-2 normal-case tracking-normal text-destructive">
+                          {t('（暂不可用 · 需先更新数据库）', '(unavailable · database update required)')}
+                        </span>
+                      )}
+                    </Label>
+                  </div>
                 </div>
-                <Button onClick={handleSave} disabled={saving} className="w-full font-mono-label text-xs uppercase tracking-wider">{saving ? t('保存中…', 'Saving…') : t('保存', 'Save')}</Button>
-              </div>
-            )}
-          </AnimatedDialogContent>
+              }
+            >
+              {(toolbarContainer) => (
+                <ImmersiveEditor
+                  ref={editorRef}
+                  value={typeof editing.content === 'string' ? editing.content : ''}
+                  onChange={(html) => setEditing((current) => current ? { ...current, content: html } : current)}
+                  uploadFolder="projects"
+                  uploadId={editing.id}
+                  onImportFile={handleImportFile}
+                  popupContainerId={writingWorkspaceId}
+                  toolbarContainer={toolbarContainer}
+                />
+              )}
+            </AdminWritingDialog>
+          )}
         </Dialog>
 
         <Dialog open={bulkEditOpen} onOpenChange={(value) => { if (!bulkSaving) setBulkEditOpen(value); }}>
